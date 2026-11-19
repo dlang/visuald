@@ -195,11 +195,11 @@ dbuild17_all: dbuild17_0 dbuild17_1 dbuild17_2 dbuild17_3 dbuild17_4 dbuild17_5 
 dbuild18_0:
 	cd msbuild\dbuild && $(MSBUILD) dbuild.csproj /p:Configuration=Release-v18_0;Platform=AnyCPU $(MSBUILD_REBUILD)
 
-ASSEMBLYPATCHER = bin\AssemblyPatcher\Release\net10.0\AssemblyPatcher.exe
+ASSEMBLYPATCHER = bin\AssemblyPatcher\Release\net10.0\win-x64\AssemblyPatcher.exe
 DBUILD18_BIN = bin\dbuild\Release-v18_0\obj
 
 $(ASSEMBLYPATCHER):
-	cd msbuild\dbuild\AssemblyPatcher && dotnet build -c Release
+	cd msbuild\dbuild\AssemblyPatcher && dotnet build -r win-x64 -c Release
 
 dbuild18_all: dbuild18_0 $(ASSEMBLYPATCHER)
 	for %f in (1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25) do \
