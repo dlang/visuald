@@ -172,7 +172,39 @@
   !define EXTENSION_DIR_ROOT      "\Extensions\${AUTHOR}"
   !define EXTENSION_DIR_APP       "${EXTENSION_DIR_ROOT}\${APPNAME}"
   !define EXTENSION_DIR           "${EXTENSION_DIR_APP}\${VERSION_MAJOR}.${VERSION_MINOR}"
-  
+
+  ; The MefComponent assets in extension.vsixmanifest are paths relative to the
+  ; extension folder, so the MEF assemblies are copied into that folder.
+  ; The copies in $INSTDIR are still needed for the COM registration performed by
+  ; visuald.dll, which writes a CodeBase pointing at them (see visuald\register.d).
+!ifdef VDEXTENSIONS
+  !macro CopyMefExtensions
+    ${File} ..\bin\Release\vdextensions\obj\ vdextensions.dll
+  !macroend
+  !macro CopyMefExtensions15
+    ${File} ..\bin\Release\vdextensions\obj\ vdextensions.dll
+    ${File} ..\bin\Release\vdext15\obj\ vdext15.dll
+  !macroend
+  ; vdext17.dll implements the search platform ("Go to all") of Visual Studio 2022
+  ; and later. It references assemblies that do not exist in Visual Studio 2017 and
+  ; 2019, so those versions keep using the Extensions_vs15 manifest without it.
+  !macro CopyMefExtensions17
+    ${File} ..\bin\Release\vdextensions\obj\ vdextensions.dll
+    ${File} ..\bin\Release\vdext15\obj\ vdext15.dll
+    ${File} ..\bin\Release\vdext17\obj\ vdext17.dll
+  !macroend
+!else
+  !macro CopyMefExtensions
+  !macroend
+  !macro CopyMefExtensions15
+  !macroend
+  !macro CopyMefExtensions17
+  !macroend
+!endif
+  !define CopyMefExtensions   "!insertmacro CopyMefExtensions"
+  !define CopyMefExtensions15 "!insertmacro CopyMefExtensions15"
+  !define CopyMefExtensions17 "!insertmacro CopyMefExtensions17"
+
   !define WIN32_EXCEPTION_KEY     AD7Metrics\Exception\{3B476D35-A401-11D2-AAD4-00C04F990171}
   
 !ifdef MAGO
@@ -561,6 +593,7 @@ ${MementoSection} "Install in VS 2010" SecVS2010
   ${SetOutPath} "$1${EXTENSION_DIR}"
   ${File} ..\nsis\Extensions\ extension.vsixmanifest
   ${File} ..\nsis\Extensions\ vdlogo.ico
+  ${CopyMefExtensions}
   ${AddItem} "$1${EXTENSION_DIR}"
   
   GetFullPathName /SHORT $0 $INSTDIR
@@ -588,6 +621,7 @@ ${MementoSection} "Install in VS 2012" SecVS2012
   ${SetOutPath} "$1${EXTENSION_DIR}"
   ${File} ..\nsis\Extensions\ extension.vsixmanifest
   ${File} ..\nsis\Extensions\ vdlogo.ico
+  ${CopyMefExtensions}
   ${AddItem} "$1${EXTENSION_DIR}"
   
   GetFullPathName /SHORT $0 $INSTDIR
@@ -617,10 +651,11 @@ ${MementoSection} "Install in VS 2013" SecVS2013
   RMDir /r '$1${EXTENSION_DIR_APP}'
   ExecWait '$SYSDIR\rundll32 "$INSTDIR\${DLLNAME}" WritePackageDef ${VS2013_REGISTRY_KEY} $1${EXTENSION_DIR}\visuald.pkgdef'
   ${AddItem} "$1${EXTENSION_DIR}\visuald.pkgdef"
-  
+
   ${SetOutPath} "$1${EXTENSION_DIR}"
   ${File} ..\nsis\Extensions_vs12\ extension.vsixmanifest
   ${File} ..\nsis\Extensions\ vdlogo.ico
+  ${CopyMefExtensions}
   ${AddItem} "$1${EXTENSION_DIR}"
 
   GetFullPathName /SHORT $0 $INSTDIR
@@ -662,6 +697,7 @@ ${MementoSection} "Install in VS 2015" SecVS2015
   ${SetOutPath} "$1${EXTENSION_DIR}"
   ${File} ..\nsis\Extensions_vs12\ extension.vsixmanifest
   ${File} ..\nsis\Extensions\ vdlogo.ico
+  ${CopyMefExtensions}
   ${AddItem} "$1${EXTENSION_DIR}"
 
   GetFullPathName /SHORT $0 $INSTDIR
@@ -704,6 +740,7 @@ ${MementoSection} "Install in VS 2017" SecVS2017
   ${SetOutPath} "$1${EXTENSION_DIR}"
   ${File} ..\nsis\Extensions_vs15\ extension.vsixmanifest
   ${File} ..\nsis\Extensions\ vdlogo.ico
+  ${CopyMefExtensions15}
   ${AddItem} "$1${EXTENSION_DIR}"
 
   GetFullPathName /SHORT $0 $INSTDIR
@@ -752,6 +789,7 @@ ${MementoSection} "Install in VS 2019" SecVS2019
   ${SetOutPath} "$1${EXTENSION_DIR}"
   ${File} ..\nsis\Extensions_vs15\ extension.vsixmanifest
   ${File} ..\nsis\Extensions\ vdlogo.ico
+  ${CopyMefExtensions15}
   ${AddItem} "$1${EXTENSION_DIR}"
 
   GetFullPathName /SHORT $0 $INSTDIR
@@ -2406,8 +2444,9 @@ Function InstallForVS2022
   ${AddItem} "$1${EXTENSION_DIR}\visuald.pkgdef"
 
   ${SetOutPath} "$1${EXTENSION_DIR}"
-  ${File} ..\nsis\Extensions_vs15\ extension.vsixmanifest
+  ${File} ..\nsis\Extensions_vs17\ extension.vsixmanifest
   ${File} ..\nsis\Extensions\ vdlogo.ico
+  ${CopyMefExtensions17}
   ${AddItem} "$1${EXTENSION_DIR}"
 
   GetFullPathName $0 $INSTDIR
@@ -2481,8 +2520,9 @@ Function InstallForVS2026
   ${AddItem} "$1${EXTENSION_DIR}\visuald.pkgdef"
 
   ${SetOutPath} "$1${EXTENSION_DIR}"
-  ${File} ..\nsis\Extensions_vs15\ extension.vsixmanifest
+  ${File} ..\nsis\Extensions_vs17\ extension.vsixmanifest
   ${File} ..\nsis\Extensions\ vdlogo.ico
+  ${CopyMefExtensions17}
   ${AddItem} "$1${EXTENSION_DIR}"
 
   GetFullPathName $0 $INSTDIR
