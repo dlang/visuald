@@ -2432,3 +2432,239 @@ private:
 	HIMAGELIST _himl;
 };
 
+////////////////////////////////////////////////////////////////////////
+// Search helper for the "Code Search" provider implemented in vdext17.dll.
+//
+// The search platform creates its providers on a thread pool thread, while the
+// solution object model and the library symbol tables may only be accessed
+// from the UI thread. The provider sends a WM_COPYDATA request to a message
+// only window that is created with the package, which answers it synchronously.
+// The window class name, the message, the dwData values and the layout of
+// SearchHelperRequest are the contract with the managed SearchHelper in
+// vdextensions\searchsource.cs.
+
+enum : uint
+{
+	kSearchHelperFiles         = 1 << 0, // search solution files instead of symbols
+	kSearchHelperWholeWord     = 1 << 1,
+	kSearchHelperCaseSensitive = 1 << 2,
+	kSearchHelperRegExp        = 1 << 3,
+}
+
+// dwData of the COPYDATASTRUCT, which also tells the handler how to interpret
+// the value returned from the message:
+// kSearchHelperSearch - searches pattern, returns the results as a BSTR
+//                       allocated on the UI thread, or NULL if there are none
+// kSearchHelperOpen   - opens path at line, returns an HRESULT
+enum : uint
+{
+	kSearchHelperSearch = 1,
+	kSearchHelperOpen   = 2,
+}
+
+// WM_COPYDATA transfers the request as a block of bytes, so the record must not
+// contain pointers or GC references. The strings follow it as UTF-16 code units
+// without terminating zero, in the order pattern, path and scope, and are only
+// valid while the message is being processed.
+// The layout is mirrored by the managed SearchHelperRequest in
+// vdextensions\searchsource.cs.
+struct SearchHelperRequest
+{
+	uint kind;          // kSearchHelperSearch or kSearchHelperOpen
+	uint flags;         // kSearchHelper* flags
+	int line;
+	int maxResults;
+	int patternLength;  // number of UTF-16 code units
+	int pathLength;
+	int scopeLength;
+	int reserved;
+}
+
+// The managed side mirrors this layout, so make sure it stays predictable.
+static assert(SearchHelperRequest.sizeof == 32);
+
+// Executes the request on the UI thread. strings points to the characters that
+// follow the record, and the value returned is what the managed caller
+// interprets as described for kind.
+LRESULT runSearchHelperRequest(const(SearchHelperRequest)* req, const(wchar)* strings)
+{
+	const(wchar)* path = strings + req.patternLength;
+	const(wchar)* scop = path + req.pathLength;
+	try
+	{
+		switch(req.kind)
+		{
+		case kSearchHelperSearch:
+			return cast(LRESULT) searchResults(toUTF8(to_wstring(strings, req.patternLength)),
+				req.flags, req.maxResults);
+
+		case kSearchHelperOpen:
+			return cast(LRESULT) OpenFileInSolutionWithScope(
+				toUTF8(to_wstring(path, req.pathLength)), req.line, 0,
+				req.scopeLength ? toUTF8(to_wstring(scop, req.scopeLength)) : null, true);
+
+		default:
+			return cast(LRESULT) E_INVALIDARG;
+		}
+	}
+	catch(Throwable t)
+	{
+		// A failure must not look like the address of a BSTR to the caller.
+		OutputDebugLog("search helper request failed: " ~ t.toString());
+		return req.kind == kSearchHelperOpen ? cast(LRESULT) E_FAIL : 0;
+	}
+}
+
+// Returns the results as '\n' separated records of '\t' separated fields:
+// name, kind, filename, line, type, scope
+BSTR searchResults(string pattern, uint flags, int maxResults)
+{
+	INDEXQUERYPARAMS iqp;
+	iqp.colidSort = COLUMNID.NAME;
+	iqp.fSortAscending = true;
+	iqp.colidGroup = COLUMNID.NONE;
+	iqp.searchFile = (flags & kSearchHelperFiles) != 0;
+	iqp.wholeWord = (flags & kSearchHelperWholeWord) != 0;
+	iqp.caseSensitive = (flags & kSearchHelperCaseSensitive) != 0;
+	iqp.useRegExp = (flags & kSearchHelperRegExp) != 0;
+
+	ItemArray arr;
+	if(new SolutionItemIndex().Search(pattern, &iqp, &arr) != S_OK || !arr)
+	{
+		OutputDebugLog("search helper found no match for " ~ pattern);
+		return null;
+	}
+
+	int count = arr.GetCount();
+	if(maxResults > 0 && count > maxResults)
+		count = maxResults;
+
+	bool first = true;
+	Appender!string app = appender!string;
+	for(int i = 0; i < count; i++)
+	{
+		SolutionItem item = arr.GetItem(i);
+		if(!item)
+			continue;
+
+		if(!first)
+			app.put('\n');
+		first = false;
+
+		app.put(sanitizeField(item.GetName()));
+		app.put('\t');
+		app.put(sanitizeField(item.GetKind()));
+		app.put('\t');
+		app.put(sanitizeField(item.GetFullPath()));
+		app.put('\t');
+		app.put(to!string(item.GetLine()));
+		app.put('\t');
+		app.put(sanitizeField(item.GetType()));
+		app.put('\t');
+		app.put(sanitizeField(item.GetScope()));
+	}
+
+	OutputDebugLog("search helper answered " ~ to!string(count) ~ " of " ~
+		to!string(arr.GetCount()) ~ " matches for " ~ pattern);
+	return allocBSTR(app.data);
+}
+
+// tabs and line breaks are field separators and must not show up in a field
+private string sanitizeField(string s)
+{
+	bool replace = false;
+	foreach(char c; s)
+		if(c == '\t' || c == '\n' || c == '\r')
+		{
+			replace = true;
+			break;
+		}
+	if(!replace)
+		return s;
+
+	char[] res = new char[s.length];
+	foreach(size_t i, char c; s)
+		res[i] = (c == '\t' || c == '\n' || c == '\r') ? ' ' : c;
+	return cast(string)res;
+}
+
+// search helper window
+//
+// The managed provider looks the window up through FindWindowEx with HWND_MESSAGE
+// as parent, so the class name and the WM_COPYDATA message are part of the
+// contract with vdextensions\searchsource.cs.
+
+__gshared HWND g_searchHelperWnd;
+
+private immutable wchar[] s_searchHelperClassName = "VisualDSearchHelper"w;
+
+extern(Windows)
+LRESULT searchHelperWndProc(HWND hWnd, uint uMsg, WPARAM wParam, LPARAM lParam)
+{
+	if(uMsg == WM_COPYDATA)
+	{
+		COPYDATASTRUCT* cds = cast(COPYDATASTRUCT*) lParam;
+		if(cds && cds.cbData >= SearchHelperRequest.sizeof)
+		{
+			const(SearchHelperRequest)* req = cast(const(SearchHelperRequest)*) cds.lpData;
+			if(const(wchar)* strings = searchHelperStrings(req, cds))
+				return runSearchHelperRequest(req, strings);
+		}
+		return 0;
+	}
+	return DefWindowProcW(hWnd, uMsg, wParam, lParam);
+}
+
+// The strings follow the record, but only if the data that was sent really
+// covers the lengths the request announces.
+private const(wchar)* searchHelperStrings(const(SearchHelperRequest)* req, const(COPYDATASTRUCT)* cds)
+{
+	if(req.patternLength < 0 || req.pathLength < 0 || req.scopeLength < 0)
+		return null;
+	long total = cast(long)req.patternLength + req.pathLength + req.scopeLength;
+	size_t available = (cds.cbData - SearchHelperRequest.sizeof) / wchar.sizeof;
+	if(total > available)
+		return null;
+	return cast(const(wchar)*) (cast(const(ubyte)*) cds.lpData + SearchHelperRequest.sizeof);
+}
+
+// Called on the UI thread when the package is loaded
+void initSearchHelperWnd()
+{
+	if(g_searchHelperWnd)
+		return;
+
+	WNDCLASSW wc = WNDCLASSW.init; // the fields that are not set must be null
+	wc.lpfnWndProc = &searchHelperWndProc;
+	wc.hInstance = g_hInst;
+	wc.lpszClassName = s_searchHelperClassName.ptr;
+	if(!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+	{
+		OutputDebugLog("search helper window class could not be registered: " ~ to!string(GetLastError()));
+		return;
+	}
+
+	HWND hwnd = CreateWindowExW(0, s_searchHelperClassName.ptr, null, 0, 0, 0, 0, 0,
+								HWND_MESSAGE, null, g_hInst, null);
+	if(!hwnd)
+	{
+		OutputDebugLog("search helper window could not be created: " ~ to!string(GetLastError()));
+		return;
+	}
+
+	g_searchHelperWnd = hwnd;
+}
+
+// Called on the UI thread when the package is unloaded
+void disposeSearchHelperWnd()
+{
+	HWND hwnd = g_searchHelperWnd;
+	if(!hwnd)
+		return;
+
+	g_searchHelperWnd = null;
+	DestroyWindow(hwnd);
+	UnregisterClassW(s_searchHelperClassName.ptr, g_hInst);
+}
+
+

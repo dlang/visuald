@@ -318,6 +318,7 @@ class Package : DisposingComObject,
 
 	override void Dispose()
 	{
+		disposeSearchHelperWnd();
 		deleteVisualDOutputPane();
 
 		Close();
@@ -563,6 +564,8 @@ version(none)
 			else
 				errorList.RefreshTasks(mErrorProviderCookie);
 		}
+
+		initSearchHelperWnd();
 
 		return S_OK; // E_NOTIMPL;
 	}
