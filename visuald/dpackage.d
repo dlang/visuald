@@ -66,6 +66,7 @@ import sdk.vsi.vsshell;
 import sdk.vsi.vssplash;
 import sdk.vsi.proffserv;
 import sdk.vsi.vsshell90;
+import sdk.vsi.vsshell110; // for IVsUIShell5
 import sdk.vsi.objext;
 static import dte = sdk.vsi.dte80a;
 static import dte2 = sdk.vsi.dte80;
@@ -3367,11 +3368,57 @@ class GlobalOptions
 			keyUserOptsWr.Set("lastThemeWasDark", isDark);
 		}
 		LanguageService.updateThemeColors();
+		applyToolWindowTheme();
 	}
 
+	// The tool windows are Win32 dialogs that would stay light gray in a dark
+	// IDE, so hand them the colors of the current color scheme and the service
+	// that themes their common controls.
+	void applyToolWindowTheme()
+	{
+		COLORREF windowColor = 0, fieldColor = 0, textColor = 0, frameColor = 0;
+		if(IVsUIShell2 shell2 = queryService!(IVsUIShell, IVsUIShell2))
+		{
+			scope(exit) release(shell2);
+			windowColor = shellColor(shell2, VSCOLOR_TOOLWINDOW_BACKGROUND);
+			textColor   = shellColor(shell2, VSCOLOR_TOOLWINDOW_TEXT);
+
+			// The text fields should look like the line edits of the IDE, and those
+			// use the combo box colors rather than the plain editor window color.
+			fieldColor = shellColor(shell2, VSCOLOR_COMBOBOX_BACKGROUND);
+			if(!fieldColor)
+				fieldColor = shellColor(shell2, VSCOLOR_WINDOW);
+			frameColor = shellColor(shell2, VSCOLOR_COMBOBOX_BORDER);
+			if(!frameColor)
+				frameColor = shellColor(shell2, VSCOLOR_CONTROL_OUTLINE);
+		}
+		IVsUIShell5 shell5 = queryService!(IVsUIShell, IVsUIShell5);
+		scope(exit) release(shell5);
+		Dialog.setThemeColors(windowColor, fieldColor, textColor, frameColor, shell5);
+	}
+
+	// A color of the current color scheme, or 0 if the shell does not know it.
+	// The color ids of the different generations of the shell share one number
+	// space, so the newer ids can be passed on as plain numbers.
+	static COLORREF shellColor(IVsUIShell2 shell, int colorId)
+	{
+		uint color;
+		return SUCCEEDED(shell.GetVSSysColorEx(colorId, &color)) ? cast(COLORREF) color : 0;
+	}
 
 	bool isDarkTheme()
 	{
+		// The registry keys that held the current theme are gone in the newer
+		// versions of the IDE, so ask the shell for the color it uses for tool
+		// windows and judge by its brightness.
+		if(IVsUIShell2 shell2 = queryService!(IVsUIShell, IVsUIShell2))
+		{
+			scope(exit) release(shell2);
+			DWORD col;
+			if(SUCCEEDED(shell2.GetVSSysColorEx(VSCOLOR_TOOLWINDOW_BACKGROUND, &col)))
+				return isDarkColor(cast(COLORREF)col);
+		}
+
 		scope RegKey keyUserOpts = new RegKey(hUserKey, regUserRoot ~ r"\General", false);
 		string theme = toUTF8(keyUserOpts.GetString("CurrentTheme")).toLower;
 		if (theme == "1ded0138-47ce-435e-84ef-9ec1f439b749" || theme == "{1ded0138-47ce-435e-84ef-9ec1f439b749}")

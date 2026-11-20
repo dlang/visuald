@@ -21,6 +21,7 @@ import std.algorithm;
 import sdk.port.base;
 import sdk.win32.prsht;
 import sdk.win32.commctrl;
+import sdk.vsi.vsshell110; // IVsUIShell5.ThemeWindow
 
 private Widget[Widget] createdWindows; // collection of all windows with HWND to avoid garbage collection
 alias AssociativeArray!(Widget, Widget) _wa1; // fully instantiate type info
@@ -83,6 +84,151 @@ void GetFontMetrics(HFONT font, out int fWidth, out int fHeight)
 
 	fHeight = tm.tmHeight;
 	fWidth = tm.tmAveCharWidth;
+}
+
+// The shell sizes the windows it creates for tool window panes in physical pixels,
+// and the dialog font it hands out is scaled for the display, while the layout
+// metrics of the panes are written for 96 dpi.  Scale those metrics the same way,
+// or the margins and gaps shrink to a couple of pixels on a high resolution screen.
+// GetDpiForWindow is resolved at run time, as it is a Windows 10 entry point.
+private alias GetDpiForWindowFunc = extern(Windows) uint function(HWND);
+private GetDpiForWindowFunc getDpiForWindowFunc;
+
+private GetDpiForWindowFunc getGetDpiForWindow()
+{
+	if(getDpiForWindowFunc is null)
+		if(HMODULE mod = GetModuleHandleW("user32"w.ptr))
+			getDpiForWindowFunc = cast(GetDpiForWindowFunc) GetProcAddress(mod, "GetDpiForWindow");
+	return getDpiForWindowFunc;
+}
+
+// The dots per inch of the display a window is on, or of the desktop
+int dpiForWindow(HWND hwnd)
+{
+	if(hwnd)
+		if(auto getDpi = getGetDpiForWindow())
+			if(uint dpi = getDpi(hwnd))
+				return dpi;
+	return GetDesktopDPI();
+}
+
+// A distance written for 96 dpi as the physical pixels of the display of hwnd
+int scalePixels(HWND hwnd, int px)
+{
+	int dpi = dpiForWindow(hwnd);
+	return dpi != 96 ? MulDiv(px, dpi, 96) : px;
+}
+
+// A distance written for 96 dpi for a window that does not exist yet, such as the
+// default size of a tool window
+int scaleSystemPixels(int px)
+{
+	int dpi = GetDesktopDPI();
+	return dpi != 96 ? MulDiv(px, dpi, 96) : px;
+}
+
+/////////////////////////////////////////////////////////////////////////////
+// Theme support.  The tool windows are plain Win32 dialogs, so they do not
+// follow the color scheme of the IDE by themselves.  The shell is asked to
+// theme their common controls (IVsUIShell5.ThemeWindow), and the package reads
+// the colors of the current scheme from the shell (IVsUIShell2) and hands them
+// to the widget layer.  Where the shell service is not available, the
+// "DarkMode_*" theme classes of the Aero theme are applied instead.  The SDK
+// headers have no uxtheme declarations, so the entry point is resolved at run
+// time (uxtheme.dll is always loaded in a process using common controls v6).
+
+private alias SetWindowThemeFunc = extern(Windows) int function(HWND, const(wchar)*, const(wchar)*);
+private SetWindowThemeFunc setWindowThemeFunc;
+
+private SetWindowThemeFunc getSetWindowTheme()
+{
+	if(setWindowThemeFunc is null)
+		if(HMODULE mod = LoadLibraryW("uxtheme.dll"w.ptr))
+			setWindowThemeFunc = cast(SetWindowThemeFunc) GetProcAddress(mod, "SetWindowTheme");
+	return setWindowThemeFunc;
+}
+
+// The colors of the current color scheme as COLORREF (0x00BBGGRR), and the
+// service that themes the common controls.  The package updates them at
+// start-up and whenever the user changes the color scheme.
+private COLORREF themeWindowColor; // tool window background
+private COLORREF themeFieldColor;  // text fields
+private COLORREF themeTextColor;   // text
+private COLORREF themeFrameColor;  // outline of the text fields, 0 if unknown
+private IVsUIShell5 themeShell;
+
+// The outline the text fields should draw around themselves.  The edge of the
+// common controls does not necessarily match the color scheme.
+COLORREF fieldFrameColor()
+{
+	return themeFrameColor;
+}
+
+bool isDarkColor(COLORREF cr)
+{
+	// Same weighting as the well known luminance formula
+	return (cr & 0xff) * 11 + ((cr >> 8) & 0xff) * 59 + ((cr >> 16) & 0xff) * 30 < 128 * 100;
+}
+
+// Themes a single window to match the current color scheme
+private void themeWindow(HWND hwnd, bool dark)
+{
+	if(themeShell)
+	{
+		short applied; // VARIANT_BOOL is an alias for short
+		if(SUCCEEDED(themeShell.ThemeWindow(hwnd, &applied)) && applied)
+			return;
+	}
+	if(auto setTheme = getSetWindowTheme())
+		setTheme(hwnd, dark ? "DarkMode_DarkTheme"w.ptr : null, null);
+}
+
+// Applies the current theme to all common controls of a window
+void applyControlTheme(HWND hwnd, bool dark)
+{
+	for(HWND child = GetWindow(hwnd, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
+	{
+		applyControlTheme(child, dark);
+		themeWindow(child, dark);
+	}
+}
+
+// Asks the edit controls of a window to draw their outline in the color of the
+// current color scheme, and to do so again, for instance after the scheme of
+// the IDE has changed.
+void refreshFieldFrames(HWND hwnd)
+{
+	for(HWND child = GetWindow(hwnd, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
+	{
+		refreshFieldFrames(child);
+		if(Text text = cast(Text) Widget.fromHWND(child))
+		{
+			text.paintFrame = true;
+			RedrawWindow(child, null, null, RDW_FRAME | RDW_INVALIDATE | RDW_UPDATENOW);
+		}
+	}
+}
+
+// Draws the outline of an edit control in the color of the current color scheme.
+// The edge of the common controls does not necessarily match the color scheme.
+void paintFieldFrame(HWND hWnd)
+{
+	COLORREF cr = fieldFrameColor();
+	if(!cr)
+		return;
+	HDC dc = GetWindowDC(hWnd);
+	if(!dc)
+		return;
+	RECT rc;
+	GetWindowRect(hWnd, &rc);
+	HBRUSH br = CreateSolidBrush(cr);
+	if(br)
+	{
+		RECT frame = { 0, 0, rc.right - rc.left, rc.bottom - rc.top };
+		FrameRect(dc, &frame, br);
+		DeleteObject(br);
+	}
+	ReleaseDC(hWnd, dc);
 }
 
 class Widget
@@ -412,6 +558,7 @@ class Window : Widget
 
 	override void Dispose()
 	{
+		stopWatchingSize();
 		if(backgroundBrush)
 			DeleteObject(backgroundBrush);
 		super.Dispose();
@@ -423,6 +570,50 @@ class Window : Widget
 		//if(backgroundBrush)
 		//	DeleteObject(backgroundBrush);
 		//backgroundBrush = CreateSolidBrush(col);
+	}
+
+	// The shell resizes the parent window it creates for a tool window pane without
+	// telling the pane, and its window procedure must not be replaced, so chain a
+	// subclass procedure that reports size changes.  That lets the pane resize and
+	// lay out its controls while the tool window is dragged, rather than only when
+	// the shell gets around to dispatching messages to the pane.
+	void watchSize(void delegate() onSize)
+	{
+		watchOnSize = onSize;
+		if(!watchingSize && hwnd)
+			watchingSize = SetWindowSubclass(hwnd, &WatchedWindowProc, kWatchSubclassId,
+				cast(DWORD_PTR)cast(void*)this) != 0;
+	}
+
+	void stopWatchingSize()
+	{
+		watchOnSize = null;
+		if(watchingSize && hwnd)
+		{
+			RemoveWindowSubclass(hwnd, &WatchedWindowProc, kWatchSubclassId);
+			watchingSize = false;
+		}
+	}
+
+	extern(Windows) static LRESULT WatchedWindowProc(HWND hWnd, uint uMsg, WPARAM wParam, LPARAM lParam,
+		UINT_PTR uIdSubclass, DWORD_PTR dwRefData)
+	{
+		switch(uMsg)
+		{
+		case WM_SIZE:
+			if(Window w = cast(Window)cast(void*)dwRefData)
+				if(auto onSize = w.watchOnSize)
+					onSize();
+			break;
+
+		case WM_NCDESTROY: // do not let the subclass outlive the window
+			RemoveWindowSubclass(hWnd, &WatchedWindowProc, uIdSubclass);
+			break;
+
+		default:
+			break;
+		}
+		return DefSubclassProc(hWnd, uMsg, wParam, lParam);
 	}
 
 	extern(Windows) static LRESULT WinWindowProc(HWND hWnd, uint uMsg, WPARAM wParam, LPARAM lParam)
@@ -498,6 +689,10 @@ class Window : Widget
 	}
 
 	HANDLE backgroundBrush;
+
+	private enum UINT_PTR kWatchSubclassId = 0x5644; // 'VD'
+	private bool watchingSize;
+	private void delegate() watchOnSize;
 }
 
 class Dialog : Widget
@@ -554,15 +749,158 @@ class Dialog : Widget
 		HWND parenthwnd = parent ? parent.hwnd : null; // VisualDDialog
 		createWidget(parent, "#32770", text, WS_CHILD | WS_VISIBLE | DS_3DLOOK | DS_CONTROL, 0, id);
 		SendMessageA(hwnd, WM_SETFONT, cast(WPARAM)getDialogFont(), 0);
-		SetWindowLongA(hwnd, GWL_WNDPROC, cast(int)cast(void*)&DlgWindowProc);
+		// Subclass the dialog class.  The *Ptr* entry points must be used, as
+		// SetWindowLongA would chop the 64 bit procedure address down to 32 bits.
+		SetWindowLongPtrA(hwnd, GWL_WNDPROC, cast(LONG_PTR)cast(void*)&DlgWindowProc);
 
+		openDialogs ~= this;
+		bgColor = GetSysColor(COLOR_BTNFACE);
+		fieldColor = GetSysColor(COLOR_WINDOW);
+		textColor = GetSysColor(COLOR_WINDOWTEXT);
 		super(parent);
+	}
+
+	override void Dispose()
+	{
+		for(int i = 0; i < openDialogs.length; i++)
+			if(openDialogs[i] is this)
+			{
+				openDialogs = openDialogs[0..i] ~ openDialogs[i+1..$];
+				break;
+			}
+		if(backbrush)
+			DeleteObject(backbrush);
+		backbrush = null;
+		if(fieldbrush)
+			DeleteObject(fieldbrush);
+		fieldbrush = null;
+		super.Dispose();
+	}
+
+	// Sets the colors of the current color scheme, which the package reads from
+	// the shell, and the service that themes the common controls.  All dialogs
+	// that are currently open are updated.
+	static void setThemeColors(COLORREF windowColor, COLORREF fieldColor,
+		COLORREF textColor, COLORREF frameColor, IVsUIShell5 shell)
+	{
+		if(windowColor == themeWindowColor && fieldColor == themeFieldColor &&
+			textColor == themeTextColor && frameColor == themeFrameColor)
+			return; // the colors have not changed, keep the interface we already have
+
+		if(shell !is themeShell)
+		{
+			if(shell)
+				shell.AddRef();
+			if(themeShell)
+				themeShell.Release();
+			themeShell = shell;
+		}
+		themeWindowColor = windowColor;
+		themeFieldColor  = fieldColor;
+		themeTextColor   = textColor;
+		themeFrameColor  = frameColor;
+
+		foreach(dlg; openDialogs)
+			dlg.applyTheme();
+	}
+
+	// Match the colors of the current Visual Studio color scheme, so that the
+	// tool windows do not stick out as light gray rectangles in a dark IDE.
+	void applyTheme()
+	{
+		// If the package could not read the palette from the shell, eg. when the
+		// window is used outside of Visual Studio, use the system colors instead.
+		if(themeWindowColor is 0)
+			themeWindowColor = cast(COLORREF) GetSysColor(COLOR_3DFACE);
+		if(themeFieldColor is 0)
+			themeFieldColor = cast(COLORREF) GetSysColor(COLOR_WINDOW);
+		if(themeTextColor is 0)
+			themeTextColor = cast(COLORREF) GetSysColor(COLOR_WINDOWTEXT);
+
+		darkMode   = isDarkColor(themeWindowColor);
+		bgColor    = themeWindowColor;
+		fieldColor = themeFieldColor;
+		textColor  = themeTextColor;
+
+		if(themeFrameColor is 0)
+		{
+			// The color scheme has no outline color of its own, such as when the
+			// window is used outside of Visual Studio.  Use a lighter or darker
+			// shade of the field color then.
+			int step = darkMode ? 0x28 : -0x28;
+			int r = cast(int)((fieldColor >> 16) & 0xff) + step;
+			int g = cast(int)((fieldColor >> 8) & 0xff) + step;
+			int b = cast(int)(fieldColor & 0xff) + step;
+			r = r < 0 ? 0 : r > 0xff ? 0xff : r;
+			g = g < 0 ? 0 : g > 0xff ? 0xff : g;
+			b = b < 0 ? 0 : b > 0xff ? 0xff : b;
+			themeFrameColor = cast(COLORREF)((r << 16) | (g << 8) | b);
+		}
+
+		if(backbrush)
+			DeleteObject(backbrush);
+		backbrush = CreateSolidBrush(bgColor);
+		if(fieldbrush)
+			DeleteObject(fieldbrush);
+		fieldbrush = CreateSolidBrush(fieldColor);
+
+		themeWindow(hwnd, darkMode);
+		applyControlTheme(hwnd, darkMode);
+		refreshFieldFrames(hwnd);
+		.InvalidateRect(hwnd, null, TRUE);
 	}
 
 	LRESULT WindowProc(HWND hWnd, uint uMsg, WPARAM wParam, LPARAM lParam)
 	{
+		switch(uMsg)
+		{
+		case WM_ERASEBKGND:
+			if(backbrush)
+			{
+				RECT rc;
+				.GetClientRect(hWnd, &rc);
+				FillRect(cast(HDC)wParam, &rc, backbrush);
+				return 1;
+			}
+			break;
+
+		case WM_CTLCOLORSTATIC: // labels, check boxes, group boxes
+		case WM_CTLCOLORBTN:
+			if(backbrush)
+			{
+				HDC dc = cast(HDC)wParam;
+				SetTextColor(dc, textColor);
+				SetBkColor(dc, bgColor);
+				return cast(LRESULT)backbrush;
+			}
+			break;
+
+		case WM_CTLCOLOREDIT:
+		case WM_CTLCOLORLISTBOX:
+			if(fieldbrush)
+			{
+				HDC dc = cast(HDC)wParam;
+				SetTextColor(dc, textColor);
+				SetBkColor(dc, fieldColor);
+				return cast(LRESULT)fieldbrush;
+			}
+			break;
+
+		default:
+			break;
+		}
 		return DefDlgProcA(hWnd, uMsg, wParam, lParam);
 	}
+
+	// All dialogs, to update them when the IDE theme changes
+	private static Dialog[] openDialogs;
+
+	bool darkMode;
+	COLORREF bgColor;
+	COLORREF fieldColor;
+	COLORREF textColor;
+	HBRUSH backbrush;
+	HBRUSH fieldbrush;
 }
 
 class Label : Widget
@@ -598,7 +936,34 @@ class Text : Widget
 		createWidget(parent, "EDIT", text, style | WS_CHILD | WS_VISIBLE | WS_TABSTOP, exstyle, id);
 		SendMessageA(hwnd, WM_SETFONT, cast(WPARAM)getDialogFont(), 0);
 		super(parent);
+
+		baseProc = cast(WNDPROC)cast(void*)GetWindowLongPtrA(hwnd, GWL_WNDPROC);
+		if(!editClassProc)
+			editClassProc = baseProc;
+		SetWindowLongPtrA(hwnd, GWL_WNDPROC, cast(LONG_PTR)cast(void*)&TextWindowProc);
 	}
+
+	extern(Windows) static LRESULT TextWindowProc(HWND hWnd, uint uMsg, WPARAM wParam, LPARAM lParam)
+	{
+		Text text = cast(Text) fromHWND(hWnd);
+		WNDPROC proc = text ? text.baseProc : editClassProc;
+		if(!proc)
+			return DefWindowProcA(hWnd, uMsg, wParam, lParam);
+		if(uMsg == WM_NCPAINT && text && text.paintFrame)
+		{
+			// The edge of the edit control does not follow the color scheme, so draw
+			// an outline of our own over it.
+			LRESULT res = CallWindowProcA(cast(FARPROC) proc, hWnd, uMsg, wParam, lParam);
+			paintFieldFrame(hWnd);
+			return res;
+		}
+		return CallWindowProcA(cast(FARPROC) proc, hWnd, uMsg, wParam, lParam);
+	}
+
+	WNDPROC baseProc;   // the window proc of the edit control we have subclassed
+	bool paintFrame;    // set for the fields of a window that has a color scheme
+
+	private static WNDPROC editClassProc; // the same proc for every edit control
 
 	void setText(string str)
 	{
@@ -655,10 +1020,11 @@ class MultiLineText : Text
 		uint exstyle = /*WS_HSCROLL |*/ WS_VSCROLL | ES_WANTRETURN | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL;
 		if(readonly)
 			exstyle = (exstyle & ~(WS_HSCROLL | ES_AUTOHSCROLL)) | ES_READONLY;
-		super(parent, winstr, id, exstyle, 0);
+		// The same edge as the single line fields have
+		super(parent, winstr, id, exstyle, WS_EX_STATICEDGE);
 
-		defWndProc = cast(WNDPROC)cast(void*)GetWindowLongA(hwnd, GWL_WNDPROC);
-		SetWindowLongA(hwnd, GWL_WNDPROC, cast(int)cast(void*)&MLTWindowProc);
+		defWndProc = cast(WNDPROC)cast(void*)GetWindowLongPtrA(hwnd, GWL_WNDPROC);
+		SetWindowLongPtrA(hwnd, GWL_WNDPROC, cast(LONG_PTR)cast(void*)&MLTWindowProc);
 	}
 
 	extern(Windows) static LRESULT MLTWindowProc(HWND hWnd, uint uMsg, WPARAM wParam, LPARAM lParam)

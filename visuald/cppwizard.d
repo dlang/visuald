@@ -42,8 +42,12 @@ import core.thread;
 private IVsWindowFrame sWindowFrame;
 private	CppWizardPane sWizardPane;
 
+// The pane window is kept flush with its parent, because that window belongs to the
+// shell and is not painted with the current color scheme: a margin there could show
+// through as a light border. The space around the controls is added by the background
+// window, which is ours and is themed.
 const int  kPaneMargin = 0;
-const int  kBackMargin = 4;
+const int  kBackMargin = 12;
 
 class Cpp2D : Cpp2DConverter
 {
@@ -168,6 +172,7 @@ class CppWizardPane : DisposingComObject, IVsWindowPane
 		mixin(LogCallMix2);
 
 		_wndParent = new Window(hwndParent);
+		_wndParent.watchSize(&CppWizardPane._OnParentResize);
 		_wndBack = new CppWizardWindowBack(_wndParent, this);
 
 		BOOL fHandled;
@@ -180,8 +185,8 @@ class CppWizardPane : DisposingComObject, IVsWindowPane
 	HRESULT GetDefaultSize(/+[out]+/ SIZE *psize)
 	{
 		mixin(LogCallMix2);
-		psize.cx = 300;
-		psize.cy = 200;
+		psize.cx = scaleSystemPixels(310);
+		psize.cy = scaleSystemPixels(210);
 		return S_OK;
 	}
 	HRESULT ClosePane()
@@ -455,6 +460,8 @@ private:
 		_wndSave        = new Button(_wndBack, "&Save", IDC_WIZ_SAVE);
 		_wndConvert     = new Button(_wndBack, "&Convert", IDC_WIZ_CONVERT);
 
+		_wndBack.applyTheme();
+
 		_OptionsToDialog();
 
 		RECT r;
@@ -503,19 +510,39 @@ private:
 							 r.right - r.left - 2*kPaneMargin, r.bottom - r.top - 2*kPaneMargin);
 	}
 
+	// Called for each size change of the parent window, through a subclass procedure.
+	// Resizing the pane window here lays out the controls while the tool window is
+	// dragged, instead of only when the shell gets round to polling the pane.
+	extern(D) void _OnParentResize()
+	{
+		_CheckSize();
+	}
+
 	// Adjust child control sizes
 	void _layoutViews(int cw, int ch)
 	{
-		int top = kBackMargin; // kToolBarAtTop ? kToolBarHeight : 1;
-		int bot = ch - kBackMargin;
+		if(!_wndInputType)
+			return;
+
+		// The metrics below are written for 96 dpi, while the window is sized in
+		// physical pixels and the font is scaled for the display
+		HWND hwndBack = _wndBack.hwnd;
+		int margin = scalePixels(hwndBack, kBackMargin);
+		int top = margin; // kToolBarAtTop ? kToolBarHeight : 1;
+		int bot = ch - margin;
 		int lineh = mTextHeight;
-		int combh = mTextHeight + 4;
-		int lblspacing = 1;
-		int spacing = 3;
+		int combh = mTextHeight + scalePixels(hwndBack, 4);
+		int lblspacing = scalePixels(hwndBack, 1);
+		int spacing = scalePixels(hwndBack, 3);
 		int btnw = mTextWidth * 10;
-		int btnh = mTextHeight + 6;
-		int x = kBackMargin;
-		int w = cw - 2 * kBackMargin;
+		int btnh = mTextHeight + scalePixels(hwndBack, 6);
+		int x = margin;
+		int w = cw - 2 * margin;
+
+		// Keep the previous layout if the window is too small to hold the controls
+		// without overlapping them, which can happen while the tool window is dragged.
+		if(cw < mTextWidth * 20 || ch < 6 * lineh + 2 * combh)
+			return;
 
 		// ##InputType######## ##KWPrefex###
 		// ##OutputDir######## X Add2Startup
@@ -565,7 +592,7 @@ private:
 		_wndFilesText.setRect(x, top, tw - spacing, txth);   top += txth + spacing;
 
 		_wndOutputDirLabel.setRect(x,           top, lblwidth, lineh);
-		_wndOutputDirText.setRect(x + lblwidth, top, w - kwpwidth - lblwidth - 10, lineh);
+		_wndOutputDirText.setRect(x + lblwidth, top, w - kwpwidth - lblwidth - scalePixels(hwndBack, 10), lineh);
 		_wndWriteIntermediate.setRect(w - kwpwidth, top, kwpwidth, lineh);
 		top += lineh + spacing + spacing;
 
@@ -600,6 +627,10 @@ private:
 	{
 		// Skip the CComCompositeControl handling
 		// CComControl<CFlatSolutionExplorer, CAxDialogImpl<CFlatSolutionExplorer>>::OnSetFocus(uiMsg, wParam, lParam, fHandled);
+
+		// The IDE does not announce a change of the color scheme, so pick up the
+		// current colors when the window becomes active
+		Package.GetGlobalOptions().applyToolWindowTheme();
 
 		if(_wndFilesText)
 		{
