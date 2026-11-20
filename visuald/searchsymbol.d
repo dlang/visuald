@@ -18,6 +18,7 @@ import visuald.fileutil;
 import visuald.wmmsg;
 import visuald.register;
 import visuald.dpackage;
+import visuald.config;
 import visuald.intellisense;
 import visuald.dimagelist;
 
@@ -2516,9 +2517,47 @@ LRESULT runSearchHelperRequest(const(SearchHelperRequest)* req, const(wchar)* st
 }
 
 // Returns the results as '\n' separated records of '\t' separated fields:
-// name, kind, filename, line, type, scope
+// name, kind, filename, line, type, scope, absolute filename
+//
+// The file names of the symbol tables are the ones the compiler reported, which
+// usually are relative to the project the symbols were compiled from. The Code
+// Search window wants to preview the file of a result and needs an absolute path
+// for that, so the resolved path is added as an extra field. It is empty for the
+// results whose file cannot be found, such as the pseudo files of mixins.
 BSTR searchResults(string pattern, uint flags, int maxResults)
 {
+	string[] baseDirs;
+	bool baseDirsRead;
+	string[string] fullPaths;
+
+	string fullPath(string path)
+	{
+		if(path.length == 0 || isAbsolute(path))
+			return path;
+
+		if(string* p = path in fullPaths)
+			return *p;
+
+		if(!baseDirsRead)
+		{
+			baseDirs = searchBaseDirs();
+			baseDirsRead = true;
+		}
+
+		string full;
+		foreach(dir; baseDirs)
+		{
+			string file = makeFilenameCanonical(path, dir);
+			if(exists(file))
+			{
+				full = file;
+				break;
+			}
+		}
+		fullPaths[path] = full;
+		return full;
+	}
+
 	INDEXQUERYPARAMS iqp;
 	iqp.colidSort = COLUMNID.NAME;
 	iqp.fSortAscending = true;
@@ -2535,7 +2574,13 @@ BSTR searchResults(string pattern, uint flags, int maxResults)
 		return null;
 	}
 
-	int count = arr.GetCount();
+	// The Code Search window only shows the first results it is given, so the ones
+	// dropped here have to be the least relevant matches rather than the ones that
+	// happen to sort last. A query such as "init" matches thousands of symbols, and
+	// returning the alphabetically first 200 of them leaves no room for the members
+	// actually named "init".
+	RankedSearchItem[] ranked = rankSearchItems(arr, pattern);
+	int count = cast(int)ranked.length;
 	if(maxResults > 0 && count > maxResults)
 		count = maxResults;
 
@@ -2543,7 +2588,7 @@ BSTR searchResults(string pattern, uint flags, int maxResults)
 	Appender!string app = appender!string;
 	for(int i = 0; i < count; i++)
 	{
-		SolutionItem item = arr.GetItem(i);
+		SolutionItem item = ranked[i].item;
 		if(!item)
 			continue;
 
@@ -2562,11 +2607,123 @@ BSTR searchResults(string pattern, uint flags, int maxResults)
 		app.put(sanitizeField(item.GetType()));
 		app.put('\t');
 		app.put(sanitizeField(item.GetScope()));
+		app.put('\t');
+		app.put(sanitizeField(fullPath(item.GetFullPath())));
 	}
 
 	OutputDebugLog("search helper answered " ~ to!string(count) ~ " of " ~
-		to!string(arr.GetCount()) ~ " matches for " ~ pattern);
+		to!string(ranked.length) ~ " matches for " ~ pattern);
 	return allocBSTR(app.data);
+}
+
+private struct RankedSearchItem
+{
+	SolutionItem item;
+	int score;
+}
+
+// Orders the matches by how well their name matches the query, the names of the
+// same quality by their name and path.
+private RankedSearchItem[] rankSearchItems(ItemArray arr, string pattern)
+{
+	int count = arr.GetCount();
+	RankedSearchItem[] ranked;
+	ranked.length = count;
+	for(int i = 0; i < count; i++)
+	{
+		SolutionItem item = arr.GetItem(i);
+		ranked[i] = RankedSearchItem(item, item ? searchMatchScore(item.GetName(), pattern) : -1);
+	}
+
+	sort!((ref RankedSearchItem a, ref RankedSearchItem b) {
+		if(a.item is b.item)
+			return false;
+		if(!a.item)
+			return false;
+		if(!b.item)
+			return true;
+		if(a.score != b.score)
+			return a.score > b.score;
+		string an = a.item.GetName();
+		string bn = b.item.GetName();
+		if(an != bn)
+			return an < bn;
+		return a.item.GetFullPath() < b.item.GetFullPath();
+	})(ranked);
+
+	return ranked;
+}
+
+// How well a name matches the query: an exact match, a match of the prefix of the
+// name, a match at the start of a word of a camel case or underscore separated
+// name, and a plain substring match ordered by the position of the match.
+private int searchMatchScore(string name, string pattern)
+{
+	if(name.length == 0 || pattern.length == 0)
+		return 0;
+
+	string lowerName = toLower(name);
+	string lowerPattern = toLower(pattern);
+	if(lowerName == lowerPattern)
+		return 1000;
+
+	if(lowerName.startsWith(lowerPattern))
+		return 900;
+
+	ptrdiff_t pos = indexOf(lowerName, lowerPattern);
+	if(pos < 0)
+		return 0;
+
+	bool wordStart = pos > 0 && (name[cast(size_t)pos - 1] == '_' || name[cast(size_t)pos - 1] == '.' ||
+		name[cast(size_t)pos - 1] == ' ' || name[cast(size_t)pos - 1] == '-');
+	bool camelHump = pos > 0 && name[cast(size_t)pos] >= 'A' && name[cast(size_t)pos] <= 'Z' &&
+		((name[cast(size_t)pos - 1] >= 'a' && name[cast(size_t)pos - 1] <= 'z') ||
+		 (name[cast(size_t)pos - 1] >= '0' && name[cast(size_t)pos - 1] <= '9'));
+
+	int offset = min(cast(int)pos, 100);
+	if(wordStart || camelHump)
+		return 800 - offset;
+	return 500 - offset;
+}
+
+// The folders the relative file names of the symbol tables can be relative to:
+// the folders of the projects of the solution, the folder of the solution itself,
+// and the import paths of the global options.
+private string[] searchBaseDirs()
+{
+	string[] dirs;
+
+	auto srpSolution = queryService!(IVsSolution);
+	if(!srpSolution)
+		return dirs;
+	scope(exit) release(srpSolution);
+
+	IEnumHierarchies pEnum;
+	if(srpSolution.GetProjectEnum(EPF_LOADEDINSOLUTION, &GUID_NULL, &pEnum) == S_OK)
+	{
+		scope(exit) release(pEnum);
+		IVsHierarchy pHierarchy;
+		while(pEnum.Next(1, &pHierarchy, null) == S_OK)
+		{
+			scope(exit) release(pHierarchy);
+			BSTR name;
+			if(pHierarchy.GetCanonicalName(VSITEMID_ROOT, &name) == S_OK && name)
+			{
+				string projectfile = detachBSTR(name);
+				if(projectfile.length)
+					addunique(dirs, makeDirnameCanonical(dirName(projectfile), null));
+			}
+		}
+	}
+
+	string solutionfile = GetSolutionFilename();
+	if(solutionfile.length)
+		addunique(dirs, makeDirnameCanonical(dirName(solutionfile), null));
+
+	foreach(imp; Package.GetGlobalOptions().getImportPaths(Compiler.DMD))
+		addunique(dirs, makeDirnameCanonical(imp, null));
+
+	return dirs;
 }
 
 // tabs and line breaks are field separators and must not show up in a field

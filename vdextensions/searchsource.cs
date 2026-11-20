@@ -1,4 +1,7 @@
+using Microsoft.VisualStudio.Core.Imaging;
 using Microsoft.VisualStudio.Search.Data;
+using Microsoft.VisualStudio.Search.UI.PreviewPanel.Models;
+using Microsoft.VisualStudio.Threading;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.Composition;
@@ -89,15 +92,16 @@ namespace vdext17
                 {
                     string results;
                     if (SearchHelper.Search(pattern, SearchHelper.FlagsFiles, MaxResults, out results))
-                        AddResults(results, callback);
+                        AddResults(results, pattern, callback);
 
                     if (!token.IsCancellationRequested &&
                         SearchHelper.Search(pattern, SearchHelper.FlagsSymbols, MaxResults, out results))
-                        AddResults(results, callback);
+                        AddResults(results, pattern, callback);
                 }
                 catch (Exception ex)
                 {
                     Debug.WriteLine("Visual D code search failed: " + ex);
+                    DSearchTrace.Write("search failed: " + ex);
                 }
             }, token);
         }
@@ -158,28 +162,34 @@ namespace vdext17
         }
 
         // visuald.dll reports one record per line, the fields separated by tabs:
-        // name, kind, filename, line, type, scope.
-        void AddResults(string results, ISearchCallback callback)
+        // name, kind, filename, line, type, scope, absolute filename. The absolute
+        // filename is empty for the results whose file could not be found.
+        void AddResults(string results, string pattern, ISearchCallback callback)
         {
             if (string.IsNullOrEmpty(results))
                 return;
 
+            int added = 0;
             foreach (string record in results.Split('\n'))
             {
                 string[] fields = record.Split('\t');
                 if (fields.Length < 6 || fields[0].Length == 0)
                     continue;
+                added++;
 
                 DSearchItem item = new DSearchItem();
                 item.Name = fields[0];
                 item.Kind = fields[1];
                 item.ResultType = DSearchItem.MapResultType(fields[1]);
                 item.Path = fields[2];
+                if (fields.Length > 6)
+                    item.FullPath = fields[6];
                 int line;
                 item.Line = int.TryParse(fields[3], NumberStyles.AllowLeadingSign,
                     CultureInfo.InvariantCulture, out line) ? line : -1;
                 item.Type = fields[4];
                 item.Scope = fields[5];
+                item.Pattern = pattern ?? string.Empty;
 
                 string id;
                 lock (_items)
@@ -204,9 +214,13 @@ namespace vdext17
                     SearchResultFlags.PrimaryIsPatternSearch |
                     SearchResultFlags.SecondaryIsPatternSearch));
             }
+
+            if (DSearchTrace.Enabled)
+                DSearchTrace.Write("added " + added.ToString(CultureInfo.InvariantCulture) +
+                    " results for \"" + pattern + "\"");
         }
 
-        DSearchItem FindItem(string resultId)
+        internal DSearchItem FindItem(string resultId)
         {
             if (string.IsNullOrEmpty(resultId))
                 return null;
@@ -224,9 +238,15 @@ namespace vdext17
         public string Name = string.Empty;
         public string Kind = string.Empty;
         public string Path = string.Empty;
+        // The file name of a symbol is the one the compiler reported and can be
+        // relative to the project it was compiled from; visuald.dll resolves it
+        // for the preview, which requires an absolute path.
+        public string FullPath = string.Empty;
         public string Type = string.Empty;
         public string Scope = string.Empty;
         public int Line = -1;
+        // The query the item matched, used to highlight the match in the preview.
+        public string Pattern = string.Empty;
 
         public bool IsFile
         {
@@ -286,6 +306,92 @@ namespace vdext17
         }
     }
 
+    // The Code Search window draws the PrimaryIcon of a result view from the image
+    // catalog of Visual Studio. An entry of that catalog is identified by the guid of
+    // the catalog and an id that does not change between versions, so the icons of the
+    // symbols can be used without referencing the catalog assembly; the name of the
+    // KnownMonikers property the id comes from is given with every icon.
+    static class DSearchIcons
+    {
+        static readonly Guid CatalogGuid = new Guid("ae27a6b0-e345-4288-96df-5eaf394ee369");
+
+        static ImageId Moniker(int id)
+        {
+            return new ImageId(CatalogGuid, id);
+        }
+
+        public static ImageId For(DSearchItem item)
+        {
+            switch (item.Kind)
+            {
+                case "file":
+                    return Moniker(1011);   // KnownMonikers.DocumentSource
+                case "module":
+                    return Moniker(1913);   // KnownMonikers.Module
+                case "package":
+                    return Moniker(2209);   // KnownMonikers.Package
+                case "namespace":
+                    return Moniker(1951);   // KnownMonikers.Namespace
+                case "class":
+                    return Moniker(463);    // KnownMonikers.Class
+                case "interface":
+                    return Moniker(1603);   // KnownMonikers.Interface
+                case "struct":
+                    return Moniker(2992);   // KnownMonikers.Structure
+                case "union":
+                    return Moniker(3262);   // KnownMonikers.Union
+                case "enum":
+                    return Moniker(1120);   // KnownMonikers.Enumeration
+                case "enum member":
+                    return Moniker(1125);   // KnownMonikers.EnumerationItemPublic
+                case "manifest constant":
+                case "value":
+                    return Moniker(616);    // KnownMonikers.Constant
+                case "variable":
+                    return Moniker(1747);   // KnownMonikers.LocalVariable
+                case "field":
+                    return Moniker(1217);   // KnownMonikers.Field
+                case "function":
+                case "function decl":
+                case "constructor":
+                case "destructor":
+                case "allocator":
+                    return Moniker(1874);   // KnownMonikers.Method
+                case "this":
+                    return Moniker(1840);   // KnownMonikers.Member
+                default:
+                    // A result the platform describes from the texts it got along
+                    // with the id has no kind, but its result type says what to draw.
+                    return ForResultType(item.ResultType);
+            }
+        }
+
+        static ImageId ForResultType(string resultType)
+        {
+            if (resultType == CodeSearchResultType.File)
+                return Moniker(1011);
+            if (resultType == CodeSearchResultType.Module)
+                return Moniker(1913);
+            if (resultType == CodeSearchResultType.Class)
+                return Moniker(463);
+            if (resultType == CodeSearchResultType.Interface)
+                return Moniker(1603);
+            if (resultType == CodeSearchResultType.Structure)
+                return Moniker(2992);
+            if (resultType == CodeSearchResultType.Enum)
+                return Moniker(1120);
+            if (resultType == CodeSearchResultType.EnumItem)
+                return Moniker(1125);
+            if (resultType == CodeSearchResultType.Constant)
+                return Moniker(616);
+            if (resultType == CodeSearchResultType.Field)
+                return Moniker(1217);
+            if (resultType == CodeSearchResultType.Method)
+                return Moniker(1874);
+            return Moniker(1840);           // KnownMonikers.Member
+        }
+    }
+
     internal sealed class DSearchResultViewFactory
         : ISearchResultViewFactory
     {
@@ -305,10 +411,119 @@ namespace vdext17
             SearchResult searchResult,
             SearchResultViewBase searchResultView)
         {
-            // Visual D has no preview for its results. The task result must not be null,
-            // because the platform hands it straight to the preview pane.
-            return Task.FromResult<IReadOnlyList<SearchResultPreviewPanelBase>>(
-                new SearchResultPreviewPanelBase[0]);
+            // The platform catches everything that escapes this method and reports it to
+            // its telemetry only, so a result that would otherwise be shown is lost
+            // without a trace. Report it ourselves instead.
+            SearchResultPreviewPanelBase panel = null;
+            try
+            {
+                panel = CreatePreviewPanel(searchResult, _source.FindItem(
+                    searchResult != null ? searchResult.ResultId : null));
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("Visual D search preview failed: " + ex);
+                DSearchTrace.Write("preview failed for " +
+                    (searchResult != null ? searchResult.ResultId : "?") + ": " + ex);
+            }
+
+            // The task result must not be null, because the platform hands it straight
+            // to the preview pane. Results that have been trimmed from the table, and
+            // those without a file, stay without a preview.
+            IReadOnlyList<SearchResultPreviewPanelBase> panels = panel != null ?
+                new SearchResultPreviewPanelBase[] { panel } :
+                new SearchResultPreviewPanelBase[0];
+            return Task.FromResult(panels);
+        }
+
+        // The preview is a read only editor window on the file the result was found in,
+        // scrolled to the line of the symbol and highlighting the query it matched.
+        static SearchResultPreviewPanelBase CreatePreviewPanel(SearchResult searchResult, DSearchItem item)
+        {
+            if (item == null)
+            {
+                DSearchTrace.Write("no item for " +
+                    (searchResult != null ? searchResult.ResultId : "?"));
+                return null;
+            }
+            string fileName = !string.IsNullOrEmpty(item.FullPath) ? item.FullPath : item.Path;
+            if (string.IsNullOrEmpty(fileName))
+            {
+                DSearchTrace.Write("no file for " + item.Name);
+                return null;
+            }
+
+            Uri path;
+            if (!Uri.TryCreate(fileName, UriKind.Absolute, out path) || !path.IsFile)
+            {
+                DSearchTrace.Write("not an absolute file path for " + item.Name +
+                    ": " + fileName);
+                return null;
+            }
+
+            // The line is 0 based, and -1 for results that have no position, such as
+            // files and modules; those are previewed from their first line.
+            int line = item.Line >= 0 ? item.Line : 0;
+            TextDocumentLocation location =
+                new TextDocumentLocation(path, Guid.Empty, line, 0, line, 0);
+            CodeEditorModel editor = new CodeEditorModel(
+                searchResult != null ? searchResult.ResultId : item.Path,
+                new AsyncLazy<TextDocumentLocation>(
+                    delegate { return Task.FromResult(location); }),
+                false);
+            editor.SearchText = item.Pattern;
+
+            return new DSearchPreviewPanel(
+                System.IO.Path.GetFileName(item.Path), DSearchIcons.For(item), editor);
+        }
+    }
+
+    // The Code Search window reports a failure of a search provider to its telemetry
+    // only, so a preview that stays empty gives no clue where it went wrong. Set the
+    // VD_SEARCH_TRACE environment variable to the path of a log file to get a trace
+    // of the requests the provider answers.
+    static class DSearchTrace
+    {
+        static readonly string _logFile =
+            Environment.GetEnvironmentVariable("VD_SEARCH_TRACE");
+
+        public static bool Enabled
+        {
+            get { return !string.IsNullOrEmpty(_logFile); }
+        }
+
+        public static void Write(string message)
+        {
+            if (!Enabled)
+                return;
+
+            try
+            {
+                System.IO.File.AppendAllText(_logFile,
+                    DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) +
+                    "  " + message + Environment.NewLine);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("Visual D search trace failed: " + ex);
+            }
+        }
+    }
+
+    internal sealed class DSearchPreviewPanel
+        : SearchResultPreviewPanelBase
+    {
+        readonly CodeEditorModel _editor;
+
+        public DSearchPreviewPanel(string title, ImageId icon, CodeEditorModel editor)
+            : base(title, icon)
+        {
+            _editor = editor;
+        }
+
+        public override UIBaseModel UserInterface
+        {
+            get { return _editor; }
         }
     }
 
@@ -325,6 +540,7 @@ namespace vdext17
             _source = source;
             _resultId = resultId;
             FileLocation = (HighlightedText)item.Path;
+            PrimaryIcon = DSearchIcons.For(item);
         }
 
         public override void Invoke(CancellationToken cancellationToken)
