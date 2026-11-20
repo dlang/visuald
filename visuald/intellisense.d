@@ -730,7 +730,9 @@ class LibraryInfos
 {
 	alias BrowseInfo INFO;
 	alias BrowseNode VALUE;
-	
+
+	Compiler[] mCompilersInUse;
+
 	this()
 	{
 //		auto info = new LibraryInfo;
@@ -740,8 +742,9 @@ class LibraryInfos
 
 	string[] findJSONFiles()
 	{
-		string[] files = Package.GetGlobalOptions().getJSONFiles();
-		
+		string[] files;
+		mCompilersInUse = null;
+
 		auto srpSolution = queryService!(IVsSolution);
 		scope(exit) release(srpSolution);
 		auto solutionBuildManager = queryService!(IVsSolutionBuildManager)();
@@ -764,6 +767,7 @@ class LibraryInfos
 						if(Config cfg = qi_cast!Config(activeCfg))
 						{
 							scope(exit) release(cfg);
+							addunique(mCompilersInUse, cast(Compiler)cfg.GetProjectOptions().compiler);
 							cfg.addJSONFiles(files);
 						}
 					}
@@ -771,7 +775,58 @@ class LibraryInfos
 			}
 			addVCJSONFiles(srpSolution, files);
 		}
+
+		// The browse information of the runtime libraries is only loaded for the
+		// compilers used by the projects of the solution.
+		files = Package.GetGlobalOptions().getJSONFiles(
+			Package.GetGlobalOptions().browseInfoTags(compilersInUse())) ~ files;
 		return files;
+	}
+
+	// The compilers used by the active configurations of the D projects of the solution.
+	Compiler[] compilersInUse()
+	{
+		if(!mCompilersInUse.length)
+			return [ Compiler.DMD ]; // the language service falls back to DMD as well
+		return mCompilersInUse;
+	}
+
+	// The browse information of the runtime libraries is written by the compiler, so
+	// it has to be regenerated for every compiler version that is used by a project.
+	void checkBrowseInfo()
+	{
+		auto opts = Package.GetGlobalOptions();
+		string jsonPath = opts.browseInfoDir();
+		if(!jsonPath.length)
+			return;
+
+		Compiler[] missing;
+		bool versionKnown = false;
+		foreach(compiler; compilersInUse())
+		{
+			string tag = opts.getBrowseInfoTag(compiler);
+			if(!tag.length)
+				continue; // the version is unknown, keep any browse information
+			versionKnown = true;
+			if(!browseInfoExists(jsonPath, tag))
+				missing ~= compiler;
+		}
+		if(missing.length)
+			Package.buildBrowseInfo(missing);
+
+		// The version-less files written by earlier versions of Visual D are no longer
+		// loaded, so get rid of them once the version of a compiler in use is known.
+		if(versionKnown)
+			foreach(string file; opts.removeLegacyBrowseInfoFiles())
+				OutputPaneBuffer.push("VisualD: removed outdated browse information file " ~ file ~ "\n", false);
+	}
+
+	static bool browseInfoExists(string jsonPath, string tag)
+	{
+		bool phobos = std.file.exists(jsonPath ~ GlobalOptions.browseInfoFilename("phobos", tag)) ||
+			std.file.exists(jsonPath ~ GlobalOptions.browseInfoFilename("phobos1", tag));
+		bool druntime = std.file.exists(jsonPath ~ GlobalOptions.browseInfoFilename("druntime", tag));
+		return phobos && druntime;
 	}
 
 	// A .vcxproj project writes its browse information through the JSONFile metadata of the
@@ -848,7 +903,9 @@ class LibraryInfos
 		
 		if(modified)
 			mUpdateCounter++;
-		
+
+		checkBrowseInfo();
+
 		debug(FINDDEF) findDefinition("");
 	}
 	

@@ -1413,6 +1413,14 @@ version(none)
 		s_instance.mWantsUpdateLibInfos = true;
 	}
 
+	// Generate the browse information of the runtime libraries that is missing
+	// for the compilers used by the projects of the solution.
+	static void buildBrowseInfo(Compiler[] compilers)
+	{
+		if(s_instance)
+			s_instance.buildBrowseInfoAsync(compilers);
+	}
+
 	static void RefreshTaskList()
 	{
 		if (auto taskList = queryService!(IVsTaskList))
@@ -1428,6 +1436,121 @@ version(none)
 		{
 			errorList.RefreshTasks(s_instance.mErrorProviderCookie);
 			release(errorList);
+		}
+	}
+
+	// Running the compiler over the sources of the runtime libraries takes a
+	// while, so the missing browse information is generated on a background
+	// thread and reported to the output window of Visual Studio.
+	void buildBrowseInfoAsync(Compiler[] compilers)
+	{
+		import core.thread;
+
+		if(mBrowseInfoRunning)
+			return;
+
+		string jsonPath = mOptions.browseInfoDir();
+		if(!jsonPath.length)
+			return;
+
+		string[] tags;
+		Compiler[] todo;
+		foreach(compiler; compilers)
+		{
+			string tag = mOptions.getBrowseInfoTag(compiler);
+			if(!tag.length || canFind(mBrowseInfoTags, tag))
+				continue; // version unknown, or already built or attempted in this session
+			mBrowseInfoTags ~= tag;
+			tags ~= tag;
+			todo ~= compiler;
+		}
+		if(!tags.length)
+			return;
+
+		if(!std.file.exists(jsonPath))
+		{
+			try
+			{
+				mkdirRecurse(jsonPath[0..$-1]); // normalized dir has trailing slash
+			}
+			catch(Exception)
+				return;
+		}
+
+		mBrowseInfoRunning = true;
+		OutputPaneBuffer.push("VisualD: building browse information for the D runtime libraries (" ~
+			join(tags, ", ") ~ ")\n", false);
+		auto thrd = new Thread(() => runBrowseInfoBuilds(todo, jsonPath));
+		thrd.isDaemon = true;
+		thrd.start();
+	}
+
+	// Runs on a background thread, so it must not call the COM interfaces of Visual Studio.
+	void runBrowseInfoBuilds(Compiler[] compilers, string jsonPath)
+	{
+		bool success = false;
+		foreach(compiler; compilers)
+		{
+			string tag = mOptions.getBrowseInfoTag(compiler);
+			if(!tag.length)
+				continue;
+
+			string[] jsonFiles;
+			string cmdline = mOptions.browseInfoScript(compiler, jsonPath, jsonFiles);
+			if(!cmdline.length)
+			{
+				OutputPaneBuffer.push("VisualD: no runtime library sources found for " ~
+					GlobalOptions.compilerId(compiler) ~ " in " ~ mOptions.compilerDirectories(compiler).InstallDir ~ "\n", false);
+				continue;
+			}
+
+			string names = join(jsonFiles, ", ");
+			string batfile = jsonPath ~ "buildjson-" ~ tag ~ ".bat";
+			try
+			{
+				std.file.write(batfile, cmdline);
+			}
+			catch(Exception e)
+			{
+				OutputPaneBuffer.push("VisualD: cannot write " ~ batfile ~ ": " ~ e.msg ~ "\n", false);
+				continue;
+			}
+			OutputPaneBuffer.push("VisualD: building " ~ names ~ "\n", false);
+			if(runBatchScript(batfile))
+			{
+				OutputPaneBuffer.push("VisualD: building " ~ names ~ " successful\n", false);
+				success = true;
+			}
+			else
+				OutputPaneBuffer.push("VisualD: building " ~ names ~ " failed\n", false);
+		}
+		if(success)
+			foreach(file; mOptions.removeLegacyBrowseInfoFiles())
+				OutputPaneBuffer.push("VisualD: removed outdated browse information file " ~ file ~ "\n", false);
+		OutputPaneBuffer.push("VisualD: done building browse information for the D runtime libraries\n", false);
+
+		mBrowseInfoRunning = false;
+		if(s_instance)
+			s_instance.mWantsUpdateLibInfos = true; // load the newly generated json files
+	}
+
+	// Runs a batch script on the current thread and forwards its output.
+	bool runBatchScript(string cmdfile)
+	{
+		import std.process : pipeProcess, Redirect, wait;
+
+		try
+		{
+			auto pipes = pipeProcess([getCmdPath(), "/c", cmdfile],
+				Redirect.stdout | Redirect.stderrToStdout, null, ExecConfig.suppressConsole);
+			foreach(line; pipes.stdout.byLine) // read all output before waiting for the process
+				OutputPaneBuffer.push(line.toUTF8 ~ "\n", false);
+			return wait(pipes.pid) == 0;
+		}
+		catch(Throwable e)
+		{
+			OutputPaneBuffer.push("VisualD: " ~ e.msg ~ "\n", false);
+			return false;
 		}
 	}
 
@@ -1453,6 +1576,9 @@ private:
 	LibraryInfos     mLibInfos;
 	Library          mLibrary;
 	bool             mWantsUpdateLibInfos;
+
+	bool             mBrowseInfoRunning;
+	string[]         mBrowseInfoTags; // versions built or attempted during this session
 
 	bool             mHasMadePatchCheck;
 	bool             mHasMadeUpdateCheck;
@@ -1526,6 +1652,48 @@ struct CompilerDirectories
 			return detectedVersion;
 		else
 			return "no compiler detected at given location";
+	}
+
+	// The version number of the compiler installation, such as "2.114.0", or null
+	// if the compiler could not be found or its version determined.
+	string getCompilerVersionTag(string instdir)
+	{
+		return detectCompilerVersion(instdir) ? extractVersionTag(detectedVersion) : null;
+	}
+
+	/**
+	Extracts the version number from the first line of the compiler version banner:
+	---
+	"DMD32 D Compiler v2.114.0"           --> "2.114.0"
+	"LDC - the LLVM D compiler (1.40.1):" --> "1.40.1"
+	"gdc (GCC) 9.4.0 (D)"                 --> "9.4.0"
+	---
+	*/
+	static string extractVersionTag(string line)
+	{
+		string tag;
+		for(size_t i = 0; i < line.length; )
+		{
+			while(i < line.length && (line[i] == ' ' || line[i] == '\t'))
+				i++;
+			size_t start = i;
+			while(i < line.length && line[i] != ' ' && line[i] != '\t')
+				i++;
+			string tok = line[start .. i];
+			size_t d = 0;
+			while(d < tok.length && !std.ascii.isDigit(tok[d]))
+				d++;
+			if(d == tok.length)
+				continue; // no number in this word
+			string ver = tok[d .. $];
+			while(ver.length && (ver[$-1] == ')' || ver[$-1] == ']' || ver[$-1] == ':' ||
+				ver[$-1] == ',' || ver[$-1] == '.' || ver[$-1] == '-'))
+				ver = ver[0 .. $-1];
+			if(ver.length < 2 || indexOf(ver, '.') < 0)
+				continue; // "32" of "DMD32" is not a version
+			tag = ver; // the last number that looks like a version wins
+		}
+		return tag;
 	}
 
 	bool detectCompilerVersion()
@@ -2748,14 +2916,17 @@ class GlobalOptions
 	string[] getJSONPaths()
 	{
 		string[] jsonpaths;
-		string searchpaths = replaceGlobalMacros(JSNSearchPath);
+		string searchpaths = JSNSearchPath;
+		if(searchpaths.strip.length == 0)
+			searchpaths = "\"$(APPDATA)\\VisualD\\json\\\""; // where the browse information is generated
+		searchpaths = replaceGlobalMacros(searchpaths);
 		string[] args = tokenizeArgs(searchpaths);
 		foreach(arg; args)
 			jsonpaths ~= normalizeDir(unquoteArgument(arg));
 		return jsonpaths;
 	}
 
-	string[] getJSONFiles()
+	string[] getJSONFiles(scope const string[] tags)
 	{
 		string[] jsonpaths = getJSONPaths();
 
@@ -2764,10 +2935,107 @@ class GlobalOptions
 		{
 			if(isExistingDir(path))
 				foreach (string name; dirEntries(path, SpanMode.shallow))
-					if (globMatch(baseName(name), "*.json"))
+					if (globMatch(baseName(name), "*.json") && isCurrentBrowseInfoFile(name, tags))
 						addunique(jsonfiles, name);
 		}
 		return jsonfiles;
+	}
+
+	// The names of the browse information files generated by the compiler for the
+	// runtime libraries. They depend on the compiler version, so the compiler and
+	// its version are part of the file name, such as "phobos-dmd-2.114.0.json".
+	static const string[] browseInfoLibs = [ "druntime", "phobos1", "phobos" ];
+	static const string[] compilerIds = [ "dmd", "gdc", "ldc" ];
+
+	CompilerDirectories* compilerDirectories(Compiler compiler)
+	{
+		switch(compiler)
+		{
+			case Compiler.GDC: return &GDC;
+			case Compiler.LDC: return &LDC;
+			default: return &DMD;
+		}
+	}
+
+	static string compilerId(Compiler compiler)
+	{
+		switch(compiler)
+		{
+			case Compiler.GDC: return "gdc";
+			case Compiler.LDC: return "ldc";
+			default: return "dmd";
+		}
+	}
+
+	// Identifies the browse information of a compiler installation, such as "dmd-2.114.0".
+	string getBrowseInfoTag(Compiler compiler)
+	{
+		CompilerDirectories* dirs = compilerDirectories(compiler);
+		string ver = dirs.getCompilerVersionTag(dirs.InstallDir);
+		return ver.length ? compilerId(compiler) ~ '-' ~ ver : null;
+	}
+
+	// The browse information identifications of the given compilers.
+	string[] browseInfoTags(Compiler[] compilers)
+	{
+		string[] tags;
+		foreach(compiler; compilers)
+			if(string tag = getBrowseInfoTag(compiler))
+				addunique(tags, tag);
+		return tags;
+	}
+
+	static string browseInfoFilename(string lib, string tag)
+	{
+		return lib ~ '-' ~ tag ~ ".json";
+	}
+
+	/**
+	Recognizes the browse information files generated for the runtime libraries.
+	Params:
+		filename = file name without directory
+		lib = out: "phobos", "phobos1" or "druntime"
+		tag = out: compiler identification such as "dmd-2.114.0"; null for the
+			version-less files written by earlier versions of Visual D
+	Returns: the file is one of the runtime browse information files
+	*/
+	static bool isBrowseInfoFile(string filename, out string lib, out string tag)
+	{
+		lib = tag = null;
+		if(!filename.endsWith(".json"))
+			return false;
+		string name = filename[0 .. $-5];
+		foreach(libName; browseInfoLibs)
+		{
+			if(name.length == libName.length)
+				return name == libName; // a version-less file of that library
+			string prefix = libName ~ '-';
+			if(!name.startsWith(prefix))
+				continue;
+			string t = name[prefix.length .. $];
+			foreach(id; compilerIds)
+				if(t.length > id.length + 1 && t.startsWith(id ~ '-'))
+				{
+					lib = libName;
+					tag = t;
+					return true;
+				}
+		}
+		return false;
+	}
+
+	// Browse information of the runtime libraries is only loaded if it matches the
+	// version of one of the compilers used by the projects of the solution.
+	bool isCurrentBrowseInfoFile(string filename, scope const string[] tags)
+	{
+		string lib, tag;
+		if(!isBrowseInfoFile(baseName(filename), lib, tag))
+			return true; // not generated for a runtime library
+		if(!tags.length)
+			return true; // the compiler version is unknown, load any browse information
+		if(!tag.length)
+			return false; // written for an unknown compiler version
+		return canFind(tags, tag);
 	}
 
 	string[] getDepsExcludePaths()
@@ -2834,6 +3102,103 @@ class GlobalOptions
 		return null;
 	}
 
+	// The folder the browse information of the runtime libraries is written to.
+	string browseInfoDir()
+	{
+		string[] jsonPaths = getJSONPaths();
+		return jsonPaths.length ? jsonPaths[0] : null;
+	}
+
+	/**
+	Generate a batch script that writes the browse information of the runtime
+	libraries of a compiler to json files named after the compiler version.
+	Params:
+		compiler = compiler to use
+		jsonPath = folder to write the json files to (trailing backslash)
+		jsonFiles = out: names of the json files written by the script
+	Returns: the script, or null if the compiler or its sources were not found
+	*/
+	string browseInfoScript(Compiler compiler, string jsonPath, out string[] jsonFiles)
+	{
+		jsonFiles = null;
+		if(compiler == Compiler.GDC)
+			return null; // gdc does not write json files of its own
+		string tag = getBrowseInfoTag(compiler);
+		if(!tag.length)
+			return null;
+
+		string exe = compilerDirectories(compiler).getCompilerPath();
+		if(compiler == Compiler.LDC)
+		{
+			string ldmd2 = buildPath(dirName(exe), "ldmd2.exe"); // -d, -c, -o- and -Xf are DMD style switches
+			if(std.file.exists(ldmd2))
+				exe = ldmd2;
+		}
+		if(!std.file.exists(exe))
+			return null;
+
+		string cmdline = "@echo off\n";
+
+		void emit(string lib, string workdir, string[] options, string[] files)
+		{
+			if(!files.length)
+				return;
+			string jsonfile = browseInfoFilename(lib, tag);
+			if(canFind(jsonFiles, jsonfile))
+				return; // already generated from another import path
+			cmdline ~= "cd /d " ~ quoteFilename(workdir) ~ "\n";
+			cmdline ~= quoteFilename(exe) ~ " " ~ join(options, " ") ~ " -Xf" ~ quoteFilename(jsonPath ~ jsonfile) ~
+				" " ~ join(files, " ") ~ "\n\n";
+			jsonFiles ~= jsonfile;
+		}
+
+		foreach(s; compiler == Compiler.LDC ? getLDCImportPaths() : getIniImportPaths())
+		{
+			bool d2 = std.file.exists(s ~ "std\\algorithm.d") || std.file.exists(s ~ "std\\algorithm\\package.d");
+			bool d1 = std.file.exists(s ~ "std\\gc.d");
+			if(d2)
+				emit("phobos", s, [ "-d", "-c", "-o-" ],
+					findDRuntimeFiles(s, "std", true) ~ findDRuntimeFiles(s, "etc\\c", true));
+			else if(d1)
+				emit("phobos1", s, [ "-d", "-c", "-o-" ],
+					findDRuntimeFiles(s, "std", false) ~ findDRuntimeFiles(s, "std\\c", false) ~
+					findDRuntimeFiles(s, "std\\c\\windows", false) ~ findDRuntimeFiles(s, "std\\windows", false));
+
+			if(std.file.exists(s ~ "object.di") || std.file.exists(s ~ "object.d"))
+			{
+				string[] options = [ "-d", "-c", "-o-", "-I" ~ buildPath(s, "..\\src") ]; // -I needed since dmd 2.059
+				string[] files = [ std.file.exists(s ~ "object.di") ? "object.di" : "object.d" ]; // dmd >=2.068 no longer has object.di
+				files ~= findDRuntimeFiles(s, "core", true);
+				if(!d2 && !d1)
+					files ~= findDRuntimeFiles(s, "std", false); // std of the runtime library, not of phobos
+				emit("druntime", s, options, files);
+			}
+		}
+		return jsonFiles.length ? cmdline : null;
+	}
+
+	// Remove the version-less browse information files written by earlier versions
+	// of Visual D - they are no longer loaded as they do not identify the compiler.
+	string[] removeLegacyBrowseInfoFiles()
+	{
+		string[] removed;
+		string jsonPath = browseInfoDir();
+		if(!jsonPath.length)
+			return removed;
+		foreach(lib; browseInfoLibs)
+		{
+			string file = jsonPath ~ lib ~ ".json";
+			if(!std.file.exists(file))
+				continue;
+			try
+				std.file.remove(file);
+			catch(Exception)
+				continue;
+			removed ~= file;
+		}
+		return removed;
+	}
+
 	bool buildPhobosBrowseInfo()
 	{
 		IVsOutputWindowPane pane = getVisualDOutputPane();
@@ -2841,20 +3206,19 @@ class GlobalOptions
 			return false;
 		scope(exit) release(pane);
 
-		string[] jsonPaths = getJSONPaths();
-		string jsonPath;
-		if(jsonPaths.length)
-			jsonPath = jsonPaths[0];
-		if(jsonPath.length == 0)
+		string jsonPath = browseInfoDir();
+		if(JSNSearchPath.strip.length == 0) // make the default explicit in the options
 		{
 			JSNSearchPath ~= "\"$(APPDATA)\\VisualD\\json\\\"";
 			saveToRegistry();
-			jsonPath = getJSONPaths()[0];
+			jsonPath = browseInfoDir();
 		}
+		if(!jsonPath.length)
+			return OutputErrorString("cannot determine the folder for the browse information files");
 
 		pane.Clear();
 		pane.Activate();
-		string msg = "Building phobos JSON browse information files to " ~ jsonPath ~ "\n";
+		string msg = "Building JSON browse information files for the D runtime libraries to " ~ jsonPath ~ "\n";
 		pane.OutputString(toUTF16z(msg));
 
 		if(!std.file.exists(jsonPath))
@@ -2869,61 +3233,33 @@ class GlobalOptions
 			}
 		}
 
-		string[] imports = getIniImportPaths();
-		foreach(s; imports)
-			pane.OutputString(toUTF16z("Using import " ~ s ~ "\n"));
-
-		string cmdfile = jsonPath ~ "buildjson.bat";
-		string dmddir = findDmdBinDir();
-		string dmdpath = dmddir ~ "dmd.exe";
-		if(!std.file.exists(dmdpath))
-			return OutputErrorString(msg = "dmd.exe not found in DMDInstallDir=" ~ DMD.InstallDir ~ " or through PATH");
-
-		foreach(s; imports)
+		bool success = false;
+		foreach(compiler; Package.GetLibInfos().compilersInUse())
 		{
-			string[] files;
-			string cmdline = "@echo off\n";
-			string jsonfile;
-			string opts = " -d -c -o-";
-
-			if(std.file.exists(s ~ "std\\algorithm.d") || std.file.exists(s ~ "std\\algorithm\\package.d")) // D2
+			string[] jsonFiles;
+			string cmdline = browseInfoScript(compiler, jsonPath, jsonFiles);
+			if(!cmdline.length)
 			{
-				files ~= findDRuntimeFiles(s, "std", true);
-				files ~= findDRuntimeFiles(s, "etc\\c", true);
-				jsonfile = jsonPath ~ "phobos.json";
-			}
-			if(std.file.exists(s ~ "std\\gc.d")) // D1
-			{
-				files ~= findDRuntimeFiles(s, "std", false);
-				files ~= findDRuntimeFiles(s, "std\\c", false);
-				files ~= findDRuntimeFiles(s, "std\\c\\windows", false);
-				files ~= findDRuntimeFiles(s, "std\\windows", false);
-				jsonfile = jsonPath ~ "phobos1.json";
-			}
-			if(std.file.exists(s ~ "object.di") || std.file.exists(s ~ "object.d"))
-			{
-				opts ~= " -I" ~ buildPath(s, "..\\src"); // needed since dmd 2.059
-				if (std.file.exists(s ~ "object.di"))
-					files ~= "object.di";
-				else
-					files ~= "object.d"; // dmd >=2.068 no longer has object.di
-				files ~= findDRuntimeFiles(s, "core", true);
-				files ~= findDRuntimeFiles(s, "std", false);  // D1?
-				jsonfile = jsonPath ~ "druntime.json";
+				pane.OutputString(toUTF16z("No runtime library sources found for " ~ compilerId(compiler) ~
+					" installed in " ~ compilerDirectories(compiler).InstallDir ~ "\n"));
+				continue;
 			}
 
-			if(files.length)
+			string names = join(jsonFiles, ", ");
+			string cmdfile = jsonPath ~ "buildjson-" ~ getBrowseInfoTag(compiler) ~ ".bat";
+			pane.OutputString(toUTF16z("Building " ~ names ~ "\n"));
+			if(launchBatchProcess(jsonPath, cmdfile, cmdline, pane))
 			{
-				string sfiles = std.string.join(files, " ");
-				cmdline ~= quoteFilename(dmdpath) ~ opts ~ " -Xf" ~ quoteFilename(jsonfile) ~ " " ~ sfiles ~ "\n\n";
-				pane.OutputString(toUTF16z("Building " ~ jsonfile ~ " from import " ~ s ~ "\n"));
-				if(!launchBatchProcess(s, cmdfile, cmdline, pane))
-					pane.OutputString(toUTF16z("Building " ~ jsonfile ~ " failed!\n"));
-				else
-					pane.OutputString(toUTF16z("Building " ~ jsonfile ~ " successful!\n"));
+				pane.OutputString(toUTF16z("Building " ~ names ~ " successful!\n"));
+				success = true;
 			}
+			else
+				pane.OutputString(toUTF16z("Building " ~ names ~ " failed!\n"));
 		}
-		return true;
+
+		foreach(file; removeLegacyBrowseInfoFiles())
+			pane.OutputString(toUTF16z("Removed outdated browse information file " ~ file ~ "\n"));
+		return success;
 	}
 
 	string findCoverageFile(string srcfile)
