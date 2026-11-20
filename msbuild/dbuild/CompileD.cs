@@ -224,7 +224,11 @@ namespace dbuild
 #endif
         protected override string CommandTLogName
         {
-            get { return TLogPrefix + ".command.1.tlog"; }
+            // Deliberately not prefixed with TLogPrefix: the command line written to it carries the
+            // compiler stamp, so one file for both DMD and LDC makes switching the compiler show up
+            // as a changed command line. With per compiler files, the untouched file of the compiler
+            // that is switched back to still matches, and its stale object files are kept.
+            get { return "dcompile.command.1.tlog"; }
         }
 
         protected override string TrackerIntermediateDirectory
@@ -265,7 +269,61 @@ namespace dbuild
                     cmd = " -lowmem";
                 else
                     cmd += " -lowmem"; // must be outside of response file
+            // The compiler is not one of the switches, and the object and tlog file names only tell
+            // DMD from LDC, so the tracking based up-to-date check does not see a different or an
+            // updated compiler. Only the tracking command line is written to and compared against
+            // the *.command.tlog, the compiler itself is invoked with the build log format.
+            if (format == VCToolTask.CommandLineFormat.ForTracking)
+                cmd += CompilerTrackingStamp();
             return cmd;
+        }
+
+        string _compilerTrackingStamp;
+
+        // Identifies the compiler that produced the object files recorded in the *.command.tlog.
+        // The modification time is part of it, so that replacing the compiler in place is noticed too.
+        string CompilerTrackingStamp()
+        {
+            if (_compilerTrackingStamp == null)
+            {
+                // ToolTask runs the tool at ToolPath combined with ToolExe, dcompile.targets passes
+                // the full path in ToolExe and leaves ToolPath empty, the MultiToolTask splits it up.
+                string tool = ToolExe;
+                if (!string.IsNullOrEmpty(ToolPath))
+                    tool = string.IsNullOrEmpty(tool) ? ToolPath : Path.Combine(ToolPath, tool);
+                if (!string.IsNullOrEmpty(tool))
+                {
+                    try
+                    {
+                        // Collapse redundant separators, so that a trailing backslash of DMDInstallDir
+                        // does not change the stamp.
+                        tool = Path.GetFullPath(tool);
+                    }
+                    catch (ArgumentException)
+                    {
+                        // Not a path, for instance when the compiler is looked up in the PATH.
+                    }
+                }
+                if (string.IsNullOrEmpty(tool))
+                    _compilerTrackingStamp = string.Empty;
+                else
+                {
+                    // Paths are compared case insensitively, and the tracking format uppercases the
+                    // paths of the switches it writes.
+                    string stamp = tool.ToUpperInvariant();
+                    try
+                    {
+                        stamp += ";" + File.GetLastWriteTimeUtc(tool).ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                    catch (Exception)
+                    {
+                        // Not readable, for instance when the compiler is looked up in the PATH.
+                        // The path alone still tells different compilers apart.
+                    }
+                    _compilerTrackingStamp = " -tool:\"" + stamp + "\"";
+                }
+            }
+            return _compilerTrackingStamp;
         }
 
         public override bool Execute()

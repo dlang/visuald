@@ -32,6 +32,7 @@ namespace vdextensions
         void GetDCompileOptions(IVsHierarchy proj, uint itemid, out string impPath, out string stringImpPath,
                                 out string versionids, out string debugids, out uint flags);
         void GetDCommandLine(IVsHierarchy proj, uint itemid, out string cmdline);
+        void GetDJSONFiles(IVsHierarchy proj, out string jsonFiles);
     }
 
     [ComVisible(true), Guid(IID.VisualCHelper)]
@@ -220,6 +221,118 @@ namespace vdextensions
             flags = (uint)ConfigureFlags(unittestOn, debugOn, x64, cov, doc, nobounds, gdc,
                                          versionLevel, debugLevel, noDeprecated, deprecatedInfo,
                                          ldc, warnings, warnAsError);
+        }
+
+        // The browse information the compiler writes for the Object Browser. The DCompile rule
+        // holds it as the "JSONFile" item metadata, so collect it from the rule defaults of the
+        // active configuration and from the individual D files that override it.
+        // The evaluated paths are returned separated by newlines.
+        public void GetDJSONFiles(IVsHierarchy proj, out string jsonFiles)
+        {
+            jsonFiles = null;
+
+            object projext;
+            if (proj.GetProperty(_VSITEMID_ROOT, (int)__VSHPROPID.VSHPROPID_ExtObject, out projext) != 0)
+                throw new COMException();
+
+            var envproj = projext as EnvDTE.Project;
+            if (envproj == null)
+                throw new COMException();
+
+            var cfgmgr = envproj.ConfigurationManager;
+            var activecfg = cfgmgr.ActiveConfiguration;
+            var activename = activecfg.ConfigurationName + "|" + activecfg.PlatformName;
+
+            var files = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            var vcproj = envproj.Object as Microsoft.VisualStudio.VCProjectEngine.VCProject;
+            if (vcproj != null)
+            {
+                var vcconfigs = vcproj.Configurations as IVCCollection;
+                for (int c = 1; vcconfigs != null && c <= vcconfigs.Count; c++)
+                {
+                    var cfg = vcconfigs.Item(c) as Microsoft.VisualStudio.VCProjectEngine.VCConfiguration;
+                    if (cfg == null || cfg.Name != activename)
+                        continue;
+                    addToolJSONFiles(cfg.FileTools as IVCCollection, files);
+                    break;
+                }
+            }
+
+            addFileJSONFiles(envproj.ProjectItems, activename, files);
+
+            jsonFiles = string.Join("\n", new List<string>(files));
+        }
+
+        static void addToolJSONFiles(IVCCollection tools, SortedSet<string> files)
+        {
+            if (tools == null)
+                return;
+
+            for (int t = 1; t <= tools.Count; t++)
+            {
+                var vctool = tools.Item(t);
+                var prop = vctool as Microsoft.VisualStudio.VCProjectEngine.IVCRulePropertyStorage;
+                if (prop == null)
+                    continue;
+
+                // read C# property dynamically to avoid dependency on Microsoft.VisualStudio.Project.VisualC.VCProjectEngine
+                var itprop = vctool.GetType().GetProperty("ItemType");
+                if (itprop == null)
+                    continue;
+                object val = itprop.GetValue(vctool);
+                if (val == null || !val.Equals("DCompile"))
+                    continue;
+
+                addJSONFileProperty(prop, files);
+            }
+        }
+
+        static void addFileJSONFiles(EnvDTE.ProjectItems items, string activename, SortedSet<string> files)
+        {
+            if (items == null)
+                return;
+
+            foreach (EnvDTE.ProjectItem item in items)
+            {
+                try
+                {
+                    var vcfile = item.Object as Microsoft.VisualStudio.VCProjectEngine.VCFile;
+                    if (vcfile != null && vcfile.ItemType == "DCompile")
+                    {
+                        var fconfigs = vcfile.FileConfigurations as IVCCollection;
+                        for (int c = 1; fconfigs != null && c <= fconfigs.Count; c++)
+                        {
+                            var fcfg = fconfigs.Item(c) as Microsoft.VisualStudio.VCProjectEngine.VCFileConfiguration;
+                            if (fcfg == null || fcfg.Name != activename)
+                                continue;
+                            var prop = fcfg.Tool as Microsoft.VisualStudio.VCProjectEngine.IVCRulePropertyStorage;
+                            if (prop != null)
+                                addJSONFileProperty(prop, files);
+                        }
+                    }
+                    addFileJSONFiles(item.ProjectItems, activename, files);
+                }
+                catch (Exception)
+                {
+                }
+            }
+        }
+
+        static void addJSONFileProperty(Microsoft.VisualStudio.VCProjectEngine.IVCRulePropertyStorage prop, SortedSet<string> files)
+        {
+            string file;
+            try
+            {
+                file = prop.GetEvaluatedPropertyValue("JSONFile");
+            }
+            catch (Exception)
+            {
+                return; // rule without a JSONFile property
+            }
+            if (string.IsNullOrEmpty(file) || file.Contains("$("))
+                return;
+            files.Add(file);
         }
 
 

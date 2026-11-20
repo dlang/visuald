@@ -11,6 +11,24 @@
     </AvailableItemName>
   </ItemGroup>
 
+  <!-- The "Fast Up To Date Check" of the VC project system only compares timestamps of
+       the project file, its imports, and the files recorded in the *.read.1.tlog files.
+       It would consider a project up to date after the compiler has been switched in
+       Tools->Options (only stored in the registry), or after the compiler has been
+       updated in place. Register the compiler executable and a file Visual D touches
+       whenever the compiler settings change as inputs of the check, so that msbuild
+       runs and can compare the compiler stamped into the compile tlog. -->
+  <PropertyGroup Condition="'$(DCompiler)' != 'None'">
+    <DCompilerExe Condition="'$(DCompiler)' == 'LDC'">$(LDCBinDir)ldmd2.exe</DCompilerExe>
+    <DCompilerExe Condition="'$(DCompiler)' != 'LDC'">$(DMDBinDir)dmd.exe</DCompilerExe>
+    <DCompilerSettingsStamp Condition="'$(DCompilerSettingsStamp)' == ''">$(LOCALAPPDATA)\VisualD\compilers.stamp</DCompilerSettingsStamp>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(DCompiler)' != 'None'">
+    <UpToDateCheckInput Include="$(DCompilerExe)" Condition="Exists('$(DCompilerExe)')" />
+    <UpToDateCheckInput Include="$(DCompilerSettingsStamp)" Condition="Exists('$(DCompilerSettingsStamp)')" />
+  </ItemGroup>
+
   <PropertyGroup>
     <DbuildCompileDDLLPath Condition="'$(DbuildCompileDDLLPath)' == ''">$(MSBuildThisFileDirectory)dbuild.$(DBuildVersion).dll</DbuildCompileDDLLPath>
     <!-- using Microsoft.Build.CPPTasks.Common.Base.dll doesn't work because it does not mix with the non-base-version ? -->

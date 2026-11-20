@@ -8,6 +8,8 @@
 
 module visuald.vdextensions;
 
+import std.string : splitLines;
+
 import sdk.port.base;
 import sdk.win32.oaidl;
 import sdk.win32.objbase;
@@ -47,6 +49,7 @@ interface IVisualCHelper : IUnknown
 	int GetDCompileOptions(IVsHierarchy proj, VSITEMID itemid, BSTR* impPath, BSTR* stringImpPath,
 	                       BSTR* versionids, BSTR* debugids, ref uint flags);
 	int GetDCommandLine(IVsHierarchy proj, uint itemid, BSTR* cmdline);
+	int GetDJSONFiles(IVsHierarchy proj, BSTR* jsonFiles);
 }
 
 IVisualCHelper createCHelper()
@@ -128,6 +131,29 @@ int vdhelper_GetDCommandLine(IVsHierarchy proj, VSITEMID itemid, out string cmd)
 			return rc;
 
 		cmd = detachBSTR(cmdline);
+		return S_OK;
+	}
+	catch(Throwable)
+	{
+		return E_FAIL;
+	}
+}
+
+// browse information files a .vcxproj project writes through the JSONFile metadata of
+// the DCompile rule
+int vdhelper_GetDJSONFiles(IVsHierarchy proj, out string[] jsonFiles)
+{
+	try
+	{
+		if (!createCHelper())
+			return S_FALSE;
+
+		BSTR files;
+		int rc = vchelper.GetDJSONFiles(proj, &files);
+		if (rc != S_OK)
+			return rc;
+
+		jsonFiles = splitLines(detachBSTR(files));
 		return S_OK;
 	}
 	catch(Throwable)

@@ -2264,6 +2264,7 @@ class GlobalOptions
 			UserTypes = parseUserTypes(UserTypesSpec);
 
 			lastInstallDirs      = DMD.InstallDir ~ ";" ~ GDC.InstallDir ~ ";" ~ LDC.InstallDir;
+			writeCompilerSettingsStamp(true);  // provide the file for the up-to-date check
 			lastColorizeCoverage = ColorizeCoverage;
 			lastColorizeVersions = ColorizeVersions;
 			lastUseDParser       = useDParser;
@@ -2295,6 +2296,32 @@ class GlobalOptions
 			gServerClassFactory_iid = DParserClassFactory_iid;
 		else
 			gServerClassFactory_iid = DMDServerClassFactory_iid;
+	}
+
+	// The "Fast Up To Date Check" of the VC project system only compares file timestamps,
+	// so it cannot notice the compiler install directories having changed in the registry.
+	// Updating the file that dcompile.targets registers as UpToDateCheckInput makes Visual
+	// Studio run msbuild, which then detects the changed compiler through the compiler
+	// stamped into the compile tlog (see dbuild/CompileD.cs).
+	void writeCompilerSettingsStamp(bool createOnly = false)
+	{
+		string dir = getEnvVar("LOCALAPPDATA");
+		while(dir.length && (dir[$-1] == '\\' || dir[$-1] == '/'))
+			dir = dir[0..$-1];
+		if(dir.length == 0)
+			return;
+		string path = dir ~ r"\VisualD\compilers.stamp";
+		try
+		{
+			if(createOnly && std.file.exists(path))
+				return;
+			mkdirRecurse(dirName(path));
+			std.file.write(path, "DMD=" ~ DMD.InstallDir ~ "\r\nGDC=" ~ GDC.InstallDir ~ "\r\nLDC=" ~ LDC.InstallDir ~ "\r\n");
+		}
+		catch(Exception e)
+		{
+			writeToBuildOutputPane("Visual D: cannot write " ~ path ~ ": " ~ e.msg ~ "\n");
+		}
 	}
 
 	bool saveToRegistry()
@@ -2440,6 +2467,7 @@ class GlobalOptions
 		{
 			lastInstallDirs = installDirs;
 			updateColorizer = true;
+			writeCompilerSettingsStamp();
 		}
 		if (lastShowParseErrors != showParseErrors)
 		{

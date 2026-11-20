@@ -18,7 +18,7 @@ import std.algorithm;
 
 import std.regex;
 import std.array;
-import std.path : baseName, stripExtension;
+import std.path : baseName, dirName, stripExtension;
 //import stdext.fred;
 
 import stdext.path;
@@ -40,6 +40,7 @@ import visuald.hierutil;
 import visuald.fileutil;
 import visuald.pkgutil;
 import visuald.stringutil;
+import visuald.vdextensions;
 
 import vdc.lexer;
 
@@ -768,8 +769,43 @@ class LibraryInfos
 					}
 				}
 			}
+			addVCJSONFiles(srpSolution, files);
 		}
 		return files;
+	}
+
+	// A .vcxproj project writes its browse information through the JSONFile metadata of the
+	// DCompile rule, which only the C# side of the project engine can read.
+	void addVCJSONFiles(IVsSolution srpSolution, ref string[] files)
+	{
+		IEnumHierarchies pEnum;
+		if(srpSolution.GetProjectEnum(EPF_LOADEDINSOLUTION|EPF_MATCHTYPE, &vcxprojCLSID, &pEnum) != S_OK)
+			return;
+		scope(exit) release(pEnum);
+
+		IVsHierarchy pHierarchy;
+		while(pEnum.Next(1, &pHierarchy, null) == S_OK)
+		{
+			scope(exit) release(pHierarchy);
+
+			string[] xfiles;
+			if(vdhelper_GetDJSONFiles(pHierarchy, xfiles) != S_OK || !xfiles.length)
+				continue;
+
+			string projectdir;
+			BSTR name;
+			if(pHierarchy.GetCanonicalName(VSITEMID_ROOT, &name) == S_OK)
+				projectdir = dirName(detachBSTR(name));
+
+			foreach(xfile; xfiles)
+			{
+				if(!xfile.length || xfile.indexOf("$(") >= 0)
+					continue;
+				string file = makeFilenameAbsolute(xfile, projectdir);
+				if(std.file.exists(file))
+					addunique(files, file);
+			}
+		}
 	}
 
 	void updateDefinitions()

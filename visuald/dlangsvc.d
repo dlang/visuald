@@ -571,6 +571,8 @@ class LanguageService : DisposingComObject,
 
 	HRESULT UpdateSolution_Done(const BOOL   fSucceeded, const BOOL fModified, const BOOL fCancelCommand)
 	{
+		// the browse information written by the compiler may have changed
+		Package.scheduleUpdateLibrary();
 		return S_OK;
 	}
 

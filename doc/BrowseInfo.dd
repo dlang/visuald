@@ -10,6 +10,11 @@ $(IMG_CENTER images/prop_doc.png)
 $(P Apart from the browse information of the projects in the solutions, other JSON files can be stored 
 in the directories given in the global options.)
 
+$(P For .vcxproj projects, the JSON file is configured by the "JSON Browse File" property of the 
+"D Compiler" rule (project properties, "Documentation" page); it defaults to a file named after the 
+project in the intermediate output directory. The files of all projects in the solution are picked 
+up automatically after a build.)
+
 $(H2 Browse information for the standard runtime library)
 
 $(P To build browse information for the standard runtime library, you can use the command 
