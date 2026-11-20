@@ -164,6 +164,21 @@ COLORREF fieldFrameColor()
 	return themeFrameColor;
 }
 
+// The background of the alternating rows of a list view: a little lighter or
+// darker than the color the list paints its rows with, so that the rows can be
+// told apart in a dark color scheme too.
+COLORREF alternateRowColor(COLORREF cr)
+{
+	int step = isDarkColor(cr) ? 0x10 : -0x10;
+	int r = cast(int)((cr >> 16) & 0xff) + step;
+	int g = cast(int)((cr >> 8) & 0xff) + step;
+	int b = cast(int)(cr & 0xff) + step;
+	r = r < 0 ? 0 : r > 0xff ? 0xff : r;
+	g = g < 0 ? 0 : g > 0xff ? 0xff : g;
+	b = b < 0 ? 0 : b > 0xff ? 0xff : b;
+	return cast(COLORREF)((r << 16) | (g << 8) | b);
+}
+
 bool isDarkColor(COLORREF cr)
 {
 	// Same weighting as the well known luminance formula
@@ -193,19 +208,38 @@ void applyControlTheme(HWND hwnd, bool dark)
 	}
 }
 
-// Asks the edit controls of a window to draw their outline in the color of the
-// current color scheme, and to do so again, for instance after the scheme of
-// the IDE has changed.
+// Asks the text fields and list views of a window to draw their outline in the
+// color of the current color scheme, and to do so again, for instance after the
+// scheme of the IDE has changed.
 void refreshFieldFrames(HWND hwnd)
 {
 	for(HWND child = GetWindow(hwnd, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
 	{
 		refreshFieldFrames(child);
-		if(Text text = cast(Text) Widget.fromHWND(child))
+		Widget widget = Widget.fromHWND(child);
+		if(Text text = cast(Text) widget)
 		{
 			text.paintFrame = true;
 			RedrawWindow(child, null, null, RDW_FRAME | RDW_INVALIDATE | RDW_UPDATENOW);
 		}
+		else if(ListView list = cast(ListView) widget)
+		{
+			list.paintFrame = true;
+			RedrawWindow(child, null, null, RDW_FRAME | RDW_INVALIDATE | RDW_UPDATENOW);
+		}
+	}
+}
+
+// Hands the colors of the current color scheme to the list views of a window.
+// A list view paints its items itself rather than asking its parent for the
+// colors, so it has to be told.
+void refreshListColors(HWND hwnd, COLORREF bgColor, COLORREF foreColor)
+{
+	for(HWND child = GetWindow(hwnd, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
+	{
+		refreshListColors(child, bgColor, foreColor);
+		if(ListView list = cast(ListView) Widget.fromHWND(child))
+			list.setThemeColors(bgColor, foreColor);
 	}
 }
 
@@ -229,6 +263,128 @@ void paintFieldFrame(HWND hWnd)
 		DeleteObject(br);
 	}
 	ReleaseDC(hWnd, dc);
+}
+
+// The colors, brushes and message handling that let a window of the widget
+// layer follow the color scheme of the IDE.  Dialogs use it for all their
+// windows, plain windows only when the pane asks for it, so that eg. the
+// property pages of Tools > Options keep the appearance of the operating system.
+class WindowTheme
+{
+	HWND hwnd;
+
+	bool darkMode;
+	COLORREF bgColor;    // the color of the window itself
+	COLORREF fieldColor; // the color of its text fields and lists
+	COLORREF textColor;
+	HBRUSH backbrush;
+	HBRUSH fieldbrush;
+
+	this(HWND hwnd)
+	{
+		this.hwnd = hwnd;
+		bgColor    = cast(COLORREF) GetSysColor(COLOR_3DFACE);
+		fieldColor = cast(COLORREF) GetSysColor(COLOR_WINDOW);
+		textColor  = cast(COLORREF) GetSysColor(COLOR_WINDOWTEXT);
+	}
+
+	// Match the colors of the current Visual Studio color scheme, so that the
+	// window does not stick out as a light gray rectangle in a dark IDE.
+	void apply()
+	{
+		// If the package could not read the palette from the shell, eg. when the
+		// window is used outside of Visual Studio, use the system colors instead.
+		COLORREF windowColor = themeWindowColor ? themeWindowColor : cast(COLORREF) GetSysColor(COLOR_3DFACE);
+		COLORREF editColor   = themeFieldColor  ? themeFieldColor  : cast(COLORREF) GetSysColor(COLOR_WINDOW);
+		COLORREF foreColor   = themeTextColor   ? themeTextColor   : cast(COLORREF) GetSysColor(COLOR_WINDOWTEXT);
+
+		darkMode   = isDarkColor(windowColor);
+		bgColor    = windowColor;
+		fieldColor = editColor;
+		textColor  = foreColor;
+
+		if(themeFrameColor is 0)
+		{
+			// The color scheme has no outline color of its own, such as when the
+			// window is used outside of Visual Studio.  Use a lighter or darker
+			// shade of the field color then.
+			int step = darkMode ? 0x28 : -0x28;
+			int r = cast(int)((editColor >> 16) & 0xff) + step;
+			int g = cast(int)((editColor >> 8) & 0xff) + step;
+			int b = cast(int)(editColor & 0xff) + step;
+			r = r < 0 ? 0 : r > 0xff ? 0xff : r;
+			g = g < 0 ? 0 : g > 0xff ? 0xff : g;
+			b = b < 0 ? 0 : b > 0xff ? 0xff : b;
+			themeFrameColor = cast(COLORREF)((r << 16) | (g << 8) | b);
+		}
+
+		if(backbrush)
+			DeleteObject(backbrush);
+		backbrush = CreateSolidBrush(bgColor);
+		if(fieldbrush)
+			DeleteObject(fieldbrush);
+		fieldbrush = CreateSolidBrush(fieldColor);
+
+		themeWindow(hwnd, darkMode);
+		applyControlTheme(hwnd, darkMode);
+		refreshFieldFrames(hwnd);
+		refreshListColors(hwnd, fieldColor, textColor);
+		.InvalidateRect(hwnd, null, TRUE);
+	}
+
+	// The message handling of the window that owns these colors.  It returns 0
+	// when there is nothing to paint, so that the caller can fall back to the
+	// colors of the operating system.
+	LRESULT onEraseBkgnd(HWND hWnd, HDC dc)
+	{
+		if(!backbrush)
+			return 0;
+		RECT rc;
+		.GetClientRect(hWnd, &rc);
+		FillRect(dc, &rc, backbrush);
+		return 1;
+	}
+	LRESULT onCtlColorStatic(HDC dc) // labels, check boxes, group boxes
+	{
+		if(!backbrush)
+			return 0;
+		SetTextColor(dc, textColor);
+		SetBkColor(dc, bgColor);
+		return cast(LRESULT) backbrush;
+	}
+	LRESULT onCtlColorEdit(HDC dc) // text fields and list boxes
+	{
+		if(!fieldbrush)
+			return 0;
+		SetTextColor(dc, textColor);
+		SetBkColor(dc, fieldColor);
+		return cast(LRESULT) fieldbrush;
+	}
+
+	void dispose()
+	{
+		if(backbrush)
+			DeleteObject(backbrush);
+		backbrush = null;
+		if(fieldbrush)
+			DeleteObject(fieldbrush);
+		fieldbrush = null;
+		hwnd = null;
+	}
+}
+
+// The windows that follow the color scheme of the IDE, to update them whenever
+// the user changes the scheme
+private WindowTheme[] themedWindows;
+
+private void removeThemedWindow(WindowTheme theme)
+{
+	for(int i = 0; i < themedWindows.length; i++)
+		if(themedWindows[i] is theme)
+		{
+			themedWindows = themedWindows[0..i] ~ themedWindows[i+1..$];
+			break;
+		}
 }
 
 class Widget
@@ -487,6 +643,33 @@ class Widget
 		return cast(Widget)cast(void*)GetWindowLongPtrA(hwnd, GWL_USERDATA);
 	}
 
+	// Sets the colors of the current color scheme, which the package reads from
+	// the shell, and the service that themes the common controls.  All windows
+	// that follow the scheme are updated.
+	static void setThemeColors(COLORREF windowColor, COLORREF fieldColor,
+		COLORREF textColor, COLORREF frameColor, IVsUIShell5 shell)
+	{
+		if(windowColor == themeWindowColor && fieldColor == themeFieldColor &&
+			textColor == themeTextColor && frameColor == themeFrameColor)
+			return; // the colors have not changed, keep the interface we already have
+
+		if(shell !is themeShell)
+		{
+			if(shell)
+				shell.AddRef();
+			if(themeShell)
+				themeShell.Release();
+			themeShell = shell;
+		}
+		themeWindowColor = windowColor;
+		themeFieldColor  = fieldColor;
+		themeTextColor   = textColor;
+		themeFrameColor  = frameColor;
+
+		foreach(theme; themedWindows)
+			theme.apply();
+	}
+
 	static HINSTANCE getInstance() { return hInst; }
 
 }
@@ -559,6 +742,12 @@ class Window : Widget
 	override void Dispose()
 	{
 		stopWatchingSize();
+		if(theme)
+		{
+			removeThemedWindow(theme);
+			theme.dispose();
+			theme = null;
+		}
 		if(backgroundBrush)
 			DeleteObject(backgroundBrush);
 		super.Dispose();
@@ -570,6 +759,19 @@ class Window : Widget
 		//if(backgroundBrush)
 		//	DeleteObject(backgroundBrush);
 		//backgroundBrush = CreateSolidBrush(col);
+	}
+
+	// Opts the window into the colors of the current color scheme of the IDE.
+	// Not every window wants that: the property pages of Tools > Options, for
+	// instance, keep the appearance of the operating system.
+	void enableThemeColors()
+	{
+		if(!theme)
+		{
+			theme = new WindowTheme(hwnd);
+			themedWindows ~= theme;
+		}
+		theme.apply();
 	}
 
 	// The shell resizes the parent window it creates for a tool window pane without
@@ -631,12 +833,28 @@ class Window : Widget
 			doCommand(c, LOWORD(wParam));
 			break;
 
+		case WM_ERASEBKGND:
+			if(theme)
+				if(LRESULT res = theme.onEraseBkgnd(hWnd, cast(HDC)wParam))
+					return res;
+			break;
+
 		case WM_CTLCOLORBTN:
 		case WM_CTLCOLORSTATIC:
+			if(theme)
+				if(LRESULT res = theme.onCtlColorStatic(cast(HDC)wParam))
+					return res;
 			HDC dc = cast(HDC)wParam;
 			//SetTextColor(dc, 0xFF0000);
 			SetBkColor(dc, GetSysColor(COLOR_BTNFACE));
-			return cast(int)bgbrush;
+			return cast(LRESULT)bgbrush;
+
+		case WM_CTLCOLOREDIT:
+		case WM_CTLCOLORLISTBOX:
+			if(theme)
+				if(LRESULT res = theme.onCtlColorEdit(cast(HDC)wParam))
+					return res;
+			break;
 
 		case WM_CLOSE:
 			// send close message to top level window
@@ -689,6 +907,7 @@ class Window : Widget
 	}
 
 	HANDLE backgroundBrush;
+	WindowTheme theme; // the colors of the IDE color scheme, null if not used
 
 	private enum UINT_PTR kWatchSubclassId = 0x5644; // 'VD'
 	private bool watchingSize;
@@ -753,101 +972,27 @@ class Dialog : Widget
 		// SetWindowLongA would chop the 64 bit procedure address down to 32 bits.
 		SetWindowLongPtrA(hwnd, GWL_WNDPROC, cast(LONG_PTR)cast(void*)&DlgWindowProc);
 
-		openDialogs ~= this;
-		bgColor = GetSysColor(COLOR_BTNFACE);
-		fieldColor = GetSysColor(COLOR_WINDOW);
-		textColor = GetSysColor(COLOR_WINDOWTEXT);
+		theme = new WindowTheme(hwnd);
+		themedWindows ~= theme;
 		super(parent);
 	}
 
 	override void Dispose()
 	{
-		for(int i = 0; i < openDialogs.length; i++)
-			if(openDialogs[i] is this)
-			{
-				openDialogs = openDialogs[0..i] ~ openDialogs[i+1..$];
-				break;
-			}
-		if(backbrush)
-			DeleteObject(backbrush);
-		backbrush = null;
-		if(fieldbrush)
-			DeleteObject(fieldbrush);
-		fieldbrush = null;
-		super.Dispose();
-	}
-
-	// Sets the colors of the current color scheme, which the package reads from
-	// the shell, and the service that themes the common controls.  All dialogs
-	// that are currently open are updated.
-	static void setThemeColors(COLORREF windowColor, COLORREF fieldColor,
-		COLORREF textColor, COLORREF frameColor, IVsUIShell5 shell)
-	{
-		if(windowColor == themeWindowColor && fieldColor == themeFieldColor &&
-			textColor == themeTextColor && frameColor == themeFrameColor)
-			return; // the colors have not changed, keep the interface we already have
-
-		if(shell !is themeShell)
+		if(theme)
 		{
-			if(shell)
-				shell.AddRef();
-			if(themeShell)
-				themeShell.Release();
-			themeShell = shell;
+			removeThemedWindow(theme);
+			theme.dispose();
+			theme = null;
 		}
-		themeWindowColor = windowColor;
-		themeFieldColor  = fieldColor;
-		themeTextColor   = textColor;
-		themeFrameColor  = frameColor;
-
-		foreach(dlg; openDialogs)
-			dlg.applyTheme();
+		super.Dispose();
 	}
 
 	// Match the colors of the current Visual Studio color scheme, so that the
 	// tool windows do not stick out as light gray rectangles in a dark IDE.
 	void applyTheme()
 	{
-		// If the package could not read the palette from the shell, eg. when the
-		// window is used outside of Visual Studio, use the system colors instead.
-		if(themeWindowColor is 0)
-			themeWindowColor = cast(COLORREF) GetSysColor(COLOR_3DFACE);
-		if(themeFieldColor is 0)
-			themeFieldColor = cast(COLORREF) GetSysColor(COLOR_WINDOW);
-		if(themeTextColor is 0)
-			themeTextColor = cast(COLORREF) GetSysColor(COLOR_WINDOWTEXT);
-
-		darkMode   = isDarkColor(themeWindowColor);
-		bgColor    = themeWindowColor;
-		fieldColor = themeFieldColor;
-		textColor  = themeTextColor;
-
-		if(themeFrameColor is 0)
-		{
-			// The color scheme has no outline color of its own, such as when the
-			// window is used outside of Visual Studio.  Use a lighter or darker
-			// shade of the field color then.
-			int step = darkMode ? 0x28 : -0x28;
-			int r = cast(int)((fieldColor >> 16) & 0xff) + step;
-			int g = cast(int)((fieldColor >> 8) & 0xff) + step;
-			int b = cast(int)(fieldColor & 0xff) + step;
-			r = r < 0 ? 0 : r > 0xff ? 0xff : r;
-			g = g < 0 ? 0 : g > 0xff ? 0xff : g;
-			b = b < 0 ? 0 : b > 0xff ? 0xff : b;
-			themeFrameColor = cast(COLORREF)((r << 16) | (g << 8) | b);
-		}
-
-		if(backbrush)
-			DeleteObject(backbrush);
-		backbrush = CreateSolidBrush(bgColor);
-		if(fieldbrush)
-			DeleteObject(fieldbrush);
-		fieldbrush = CreateSolidBrush(fieldColor);
-
-		themeWindow(hwnd, darkMode);
-		applyControlTheme(hwnd, darkMode);
-		refreshFieldFrames(hwnd);
-		.InvalidateRect(hwnd, null, TRUE);
+		theme.apply();
 	}
 
 	LRESULT WindowProc(HWND hWnd, uint uMsg, WPARAM wParam, LPARAM lParam)
@@ -855,35 +1000,20 @@ class Dialog : Widget
 		switch(uMsg)
 		{
 		case WM_ERASEBKGND:
-			if(backbrush)
-			{
-				RECT rc;
-				.GetClientRect(hWnd, &rc);
-				FillRect(cast(HDC)wParam, &rc, backbrush);
-				return 1;
-			}
+			if(LRESULT res = theme.onEraseBkgnd(hWnd, cast(HDC)wParam))
+				return res;
 			break;
 
 		case WM_CTLCOLORSTATIC: // labels, check boxes, group boxes
 		case WM_CTLCOLORBTN:
-			if(backbrush)
-			{
-				HDC dc = cast(HDC)wParam;
-				SetTextColor(dc, textColor);
-				SetBkColor(dc, bgColor);
-				return cast(LRESULT)backbrush;
-			}
+			if(LRESULT res = theme.onCtlColorStatic(cast(HDC)wParam))
+				return res;
 			break;
 
 		case WM_CTLCOLOREDIT:
 		case WM_CTLCOLORLISTBOX:
-			if(fieldbrush)
-			{
-				HDC dc = cast(HDC)wParam;
-				SetTextColor(dc, textColor);
-				SetBkColor(dc, fieldColor);
-				return cast(LRESULT)fieldbrush;
-			}
+			if(LRESULT res = theme.onCtlColorEdit(cast(HDC)wParam))
+				return res;
 			break;
 
 		default:
@@ -892,15 +1022,9 @@ class Dialog : Widget
 		return DefDlgProcA(hWnd, uMsg, wParam, lParam);
 	}
 
-	// All dialogs, to update them when the IDE theme changes
-	private static Dialog[] openDialogs;
-
-	bool darkMode;
-	COLORREF bgColor;
-	COLORREF fieldColor;
-	COLORREF textColor;
-	HBRUSH backbrush;
-	HBRUSH fieldbrush;
+	// The colors of the current color scheme, shared with the plain windows of
+	// the widget layer
+	WindowTheme theme;
 }
 
 class Label : Widget
@@ -1184,8 +1308,42 @@ class ListView : Widget
 	{
 		HWND parenthwnd = parent ? parent.hwnd : null;
 		createWidget(parent, "SysListView32", "", style | WS_CHILD | WS_VISIBLE | WS_TABSTOP, exstyle, id);
+		// Subclass the list view to let it draw its border in the color of the
+		// current color scheme, see ListViewWindowProc.  The *Ptr* entry points
+		// must be used, as SetWindowLongA would chop the 64 bit address down to
+		// 32 bits.
+		baseProc = cast(WNDPROC)cast(void*)GetWindowLongPtrA(hwnd, GWL_WNDPROC);
+		if(!listClassProc)
+			listClassProc = baseProc;
+		SetWindowLongPtrA(hwnd, GWL_WNDPROC, cast(LONG_PTR)cast(void*)&ListViewWindowProc);
 		super(parent);
 	}
+
+	extern(Windows) static LRESULT ListViewWindowProc(HWND hWnd, uint uMsg, WPARAM wParam, LPARAM lParam)
+	{
+		ListView list = cast(ListView) Widget.fromHWND(hWnd);
+		WNDPROC proc = list ? list.baseProc : listClassProc;
+		if(proc is null)
+			return DefWindowProcA(hWnd, uMsg, wParam, lParam);
+		LRESULT res = CallWindowProcA(cast(FARPROC) proc, hWnd, uMsg, wParam, lParam);
+		if(uMsg == WM_NCPAINT && list && list.paintFrame)
+			paintFieldFrame(hWnd); // the border of the control does not match the color scheme
+		return res;
+	}
+
+	// The colors of the current color scheme.  A list view paints its items
+	// itself rather than asking its parent for the colors, so it has to be told.
+	void setThemeColors(COLORREF bgColor, COLORREF foreColor)
+	{
+		.SendMessage(hwnd, LVM_SETBKCOLOR, 0, cast(LPARAM)bgColor);
+		.SendMessage(hwnd, LVM_SETTEXTBKCOLOR, 0, cast(LPARAM)bgColor);
+		.SendMessage(hwnd, LVM_SETTEXTCOLOR, 0, cast(LPARAM)foreColor);
+		.RedrawWindow(hwnd, null, null, RDW_INVALIDATE | RDW_ALLCHILDREN);
+	}
+
+	WNDPROC baseProc;   // the window proc of the list view we have subclassed
+	bool paintFrame;    // draw the outline in the color of the current scheme
+	private static WNDPROC listClassProc; // the same proc for every list view
 
 	int SendItemMessage(uint msg, ref LVITEM lvi)
 	{

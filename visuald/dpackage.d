@@ -3394,7 +3394,7 @@ class GlobalOptions
 		}
 		IVsUIShell5 shell5 = queryService!(IVsUIShell, IVsUIShell5);
 		scope(exit) release(shell5);
-		Dialog.setThemeColors(windowColor, fieldColor, textColor, frameColor, shell5);
+		Widget.setThemeColors(windowColor, fieldColor, textColor, frameColor, shell5);
 	}
 
 	// A color of the current color scheme, or 0 if the shell does not know it.

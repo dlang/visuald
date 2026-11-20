@@ -650,18 +650,20 @@ private:
 	HRESULT _CreateSortImageList(out HIMAGELIST phiml)
 	{
 		// Create an image list for the sort direction indicators
-		HIMAGELIST himl = ImageList_Create(c_cxSortIcon, c_cySortIcon, ILC_COLORDDB | ILC_MASK, 2, 1);
+		int cx = scalePixels(_wndBack.hwnd, c_cxSortIcon);
+		int cy = scalePixels(_wndBack.hwnd, c_cySortIcon);
+		HIMAGELIST himl = ImageList_Create(cx, cy, ILC_COLORDDB | ILC_MASK, 2, 1);
 		HRESULT hr = himl ? S_OK : E_OUTOFMEMORY;
 		if (SUCCEEDED(hr))
 		{
-			HICON hicn = cast(HICON)LoadImage(getInstance(), MAKEINTRESOURCE(IDI_DESCENDING), IMAGE_ICON, c_cxSortIcon, c_cySortIcon, LR_DEFAULTCOLOR | LR_SHARED);
+			HICON hicn = cast(HICON)LoadImage(getInstance(), MAKEINTRESOURCE(IDI_DESCENDING), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR | LR_SHARED);
 			hr = hicn ? S_OK : HResultFromLastError();
 			if (SUCCEEDED(hr))
 			{
 				hr = ImageList_ReplaceIcon(himl, -1, hicn) != -1 ? S_OK : E_FAIL;
 				if (SUCCEEDED(hr))
 				{
-					hicn = cast(HICON)LoadImage(getInstance(), MAKEINTRESOURCE(IDI_ASCENDING), IMAGE_ICON, c_cxSortIcon, c_cySortIcon, LR_DEFAULTCOLOR | LR_SHARED);
+					hicn = cast(HICON)LoadImage(getInstance(), MAKEINTRESOURCE(IDI_ASCENDING), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR | LR_SHARED);
 					hr = hicn ? S_OK : HResultFromLastError();
 					if (SUCCEEDED(hr))
 					{
@@ -817,11 +819,28 @@ private:
 	enum int c_cxToolbarIcon = 16;
 	enum int c_cyToolbarIcon = 15;
 
+	// The icons are stored for a 96 dpi display and loaded at the size of the
+	// current display.
+	int _toolbarIconWidth()
+	{
+		return scalePixels(_wndBack.hwnd, c_cxToolbarIcon);
+	}
+	int _toolbarIconHeight()
+	{
+		return scalePixels(_wndBack.hwnd, c_cyToolbarIcon);
+	}
+	int _toolBarHeight()
+	{
+		return scalePixels(_wndBack.hwnd, kToolBarHeight);
+	}
+
 	HRESULT _CreateToolbarImageList(out HIMAGELIST phiml)
 	{
 		// Create an image list for the sort direction indicators
+		int cx = _toolbarIconWidth();
+		int cy = _toolbarIconHeight();
 		int icons = IDR_LAST - IDR_FIRST + 1;
-		HIMAGELIST himl = ImageList_Create(c_cxToolbarIcon, c_cyToolbarIcon, ILC_COLORDDB | ILC_MASK, icons, 1);
+		HIMAGELIST himl = ImageList_Create(cx, cy, ILC_COLORDDB | ILC_MASK, icons, 1);
 		HRESULT hr = himl ? S_OK : E_OUTOFMEMORY;
 		if (SUCCEEDED(hr))
 		{
@@ -829,7 +848,7 @@ private:
 			for (int i = IDR_FIRST; i <= IDR_LAST && SUCCEEDED(hr); i++)
 			{
 				HICON hicn = cast(HICON)LoadImage(getInstance(), MAKEINTRESOURCE(i),
-												  IMAGE_ICON, c_cxToolbarIcon, c_cyToolbarIcon, LR_DEFAULTCOLOR | LR_SHARED);
+												  IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR | LR_SHARED);
 				hr = hicn ? S_OK : HResultFromLastError();
 				if (SUCCEEDED(hr))
 				{
@@ -959,7 +978,7 @@ private:
 		if (SUCCEEDED(_InitializeViewState()))
 		{
 			_wndFileWheel = new Text(_wndBack, "", IDC_FILEWHEEL);
-			int top = kToolBarAtTop ? kToolBarHeight : 1;
+			int top = kToolBarAtTop ? _toolBarHeight() : 1;
 			_wndFileWheel.setRect(kBackMargin, top + kBackMargin, 185, mTextHeight);
 			_wndFuncList = new ListView(_wndBack, LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | LVS_SHAREIMAGELISTS | WS_BORDER | WS_TABSTOP,
 			                            0, IDC_FILELIST);
@@ -993,6 +1012,10 @@ private:
 									   LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP);
 
 			_InitializeToolbar();
+
+			// The pane is a plain Win32 window that would stay light gray in a dark
+			// IDE, so let it follow the color scheme as well
+			_wndBack.enableThemeColors();
 		}
 		//return CComCompositeControl<CFlatSolutionExplorer>::OnInitDialog(uiMsg, wParam, lParam, fHandled);
 		return S_OK;
@@ -1031,9 +1054,9 @@ private:
 		// - File List stretches to fit horizontally and vertically but the topleft coordinate is fixed
 		// - Toolbar autosizes along the bottom
 
-		_wndToolbar.setRect(kBackMargin, kBackMargin, cx - 2 * kBackMargin, kToolBarHeight);
+		_wndToolbar.setRect(kBackMargin, kBackMargin, cx - 2 * kBackMargin, _toolBarHeight());
 
-		int hTool = (kToolBarAtTop ? 0 : kToolBarHeight);
+		int hTool = (kToolBarAtTop ? 0 : _toolBarHeight());
 		int h     = cy - hTool - 2 * kBackMargin;
 		int hFan  = _fShowFanInOut ? h / 4 : 0;
 		int hFunc = h - 2 * hFan;
@@ -1078,6 +1101,10 @@ private:
 	{
 		// Skip the CComCompositeControl handling
 		// CComControl<CFlatSolutionExplorer, CAxDialogImpl<CFlatSolutionExplorer>>::OnSetFocus(uiMsg, wParam, lParam, fHandled);
+
+		// The IDE does not announce a change of the color scheme, so pick up the
+		// current colors when the window becomes active
+		Package.GetGlobalOptions().applyToolWindowTheme();
 
 		if(_wndFileWheel)
 		{
@@ -1749,6 +1776,15 @@ else
 
 	void _SetAlternateRowColor()
 	{
+		// When the list paints its rows in the colors of the current color scheme,
+		// a light gray row would stick out, so use a shade of the list background.
+		COLORREF bg = cast(COLORREF)_wndFuncList.SendMessage(LVM_GETBKCOLOR);
+		if(bg != CLR_NONE && isDarkColor(bg))
+		{
+			_crAlternate = alternateRowColor(bg);
+			return;
+		}
+
 		COLORREF cr = GetSysColor(COLOR_HIGHLIGHT);
 		BYTE r = GetRValue(cr);
 		BYTE g = GetGValue(cr);
