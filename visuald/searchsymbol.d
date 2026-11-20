@@ -2526,9 +2526,22 @@ LRESULT runSearchHelperRequest(const(SearchHelperRequest)* req, const(wchar)* st
 // results whose file cannot be found, such as the pseudo files of mixins.
 BSTR searchResults(string pattern, uint flags, int maxResults)
 {
-	string[] baseDirs;
-	bool baseDirsRead;
+	string[] baseDirs;     // folders the relative file names can be relative to
+	string[] solutionDirs; // lower case folders of the solution and its projects
+	bool foldersRead;
 	string[string] fullPaths;
+
+	void readFolders()
+	{
+		if(foldersRead)
+			return;
+		foldersRead = true;
+
+		SearchFolders folders = searchFolders();
+		baseDirs = folders.baseDirs;
+		foreach(dir; folders.solutionDirs)
+			solutionDirs ~= toLower(dir);
+	}
 
 	string fullPath(string path)
 	{
@@ -2538,11 +2551,7 @@ BSTR searchResults(string pattern, uint flags, int maxResults)
 		if(string* p = path in fullPaths)
 			return *p;
 
-		if(!baseDirsRead)
-		{
-			baseDirs = searchBaseDirs();
-			baseDirsRead = true;
-		}
+		readFolders();
 
 		string full;
 		foreach(dir; baseDirs)
@@ -2556,6 +2565,22 @@ BSTR searchResults(string pattern, uint flags, int maxResults)
 		}
 		fullPaths[path] = full;
 		return full;
+	}
+
+	// The bonus for a result in a folder of the solution: that symbol is more likely
+	// the one the query is about than the same name in the symbol tables of the
+	// compiler or in the SDK headers.
+	int solutionBonus(string path)
+	{
+		if(path.length == 0)
+			return 0;
+
+		readFolders();
+		string lowerPath = toLower(path);
+		foreach(dir; solutionDirs)
+			if(lowerPath.startsWith(dir))
+				return kSolutionMatchBonus;
+		return 0;
 	}
 
 	INDEXQUERYPARAMS iqp;
@@ -2579,7 +2604,12 @@ BSTR searchResults(string pattern, uint flags, int maxResults)
 	// happen to sort last. A query such as "init" matches thousands of symbols, and
 	// returning the alphabetically first 200 of them leaves no room for the members
 	// actually named "init".
-	RankedSearchItem[] ranked = rankSearchItems(arr, pattern);
+	int matchScore(SolutionItem item)
+	{
+		return searchMatchScore(item.GetName(), pattern) +
+			solutionBonus(fullPath(item.GetFullPath()));
+	}
+	RankedSearchItem[] ranked = rankSearchItems(arr, &matchScore);
 	int count = cast(int)ranked.length;
 	if(maxResults > 0 && count > maxResults)
 		count = maxResults;
@@ -2622,9 +2652,14 @@ private struct RankedSearchItem
 	int score;
 }
 
-// Orders the matches by how well their name matches the query, the names of the
-// same quality by their name and path.
-private RankedSearchItem[] rankSearchItems(ItemArray arr, string pattern)
+// The score a result from the solution gets on top of its name match score. It is
+// smaller than the difference between two groups of name matches, so that it only
+// orders results matching the query equally well.
+private enum int kSolutionMatchBonus = 60;
+
+// Orders the matches by the score matchScore reports for them, the ones with the
+// same score by their name and path.
+private RankedSearchItem[] rankSearchItems(ItemArray arr, scope int delegate(SolutionItem) matchScore)
 {
 	int count = arr.GetCount();
 	RankedSearchItem[] ranked;
@@ -2632,7 +2667,7 @@ private RankedSearchItem[] rankSearchItems(ItemArray arr, string pattern)
 	for(int i = 0; i < count; i++)
 	{
 		SolutionItem item = arr.GetItem(i);
-		ranked[i] = RankedSearchItem(item, item ? searchMatchScore(item.GetName(), pattern) : -1);
+		ranked[i] = RankedSearchItem(item, item ? matchScore(item) : -1);
 	}
 
 	sort!((ref RankedSearchItem a, ref RankedSearchItem b) {
@@ -2688,14 +2723,22 @@ private int searchMatchScore(string name, string pattern)
 
 // The folders the relative file names of the symbol tables can be relative to:
 // the folders of the projects of the solution, the folder of the solution itself,
-// and the import paths of the global options.
-private string[] searchBaseDirs()
+// and the import paths of the global options. The folders of the solution are
+// listed separately to prefer the symbols of the solution over the ones described
+// by the symbol tables of the compiler.
+private struct SearchFolders
 {
-	string[] dirs;
+	string[] baseDirs;
+	string[] solutionDirs;
+}
+
+private SearchFolders searchFolders()
+{
+	SearchFolders folders;
 
 	auto srpSolution = queryService!(IVsSolution);
 	if(!srpSolution)
-		return dirs;
+		return folders;
 	scope(exit) release(srpSolution);
 
 	IEnumHierarchies pEnum;
@@ -2711,19 +2754,27 @@ private string[] searchBaseDirs()
 			{
 				string projectfile = detachBSTR(name);
 				if(projectfile.length)
-					addunique(dirs, makeDirnameCanonical(dirName(projectfile), null));
+				{
+					string dir = makeDirnameCanonical(dirName(projectfile), null);
+					addunique(folders.baseDirs, dir);
+					addunique(folders.solutionDirs, dir);
+				}
 			}
 		}
 	}
 
 	string solutionfile = GetSolutionFilename();
 	if(solutionfile.length)
-		addunique(dirs, makeDirnameCanonical(dirName(solutionfile), null));
+	{
+		string dir = makeDirnameCanonical(dirName(solutionfile), null);
+		addunique(folders.baseDirs, dir);
+		addunique(folders.solutionDirs, dir);
+	}
 
 	foreach(imp; Package.GetGlobalOptions().getImportPaths(Compiler.DMD))
-		addunique(dirs, makeDirnameCanonical(imp, null));
+		addunique(folders.baseDirs, makeDirnameCanonical(imp, null));
 
-	return dirs;
+	return folders;
 }
 
 // tabs and line breaks are field separators and must not show up in a field
