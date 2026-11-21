@@ -2433,7 +2433,6 @@ class GlobalOptions
 			UserTypes = parseUserTypes(UserTypesSpec);
 
 			lastInstallDirs      = DMD.InstallDir ~ ";" ~ GDC.InstallDir ~ ";" ~ LDC.InstallDir;
-			writeCompilerSettingsStamp(true);  // provide the file for the up-to-date check
 			lastColorizeCoverage = ColorizeCoverage;
 			lastColorizeVersions = ColorizeVersions;
 			lastUseDParser       = useDParser;
@@ -2467,25 +2466,24 @@ class GlobalOptions
 			gServerClassFactory_iid = DMDServerClassFactory_iid;
 	}
 
-	// The "Fast Up To Date Check" of the VC project system only compares file timestamps,
-	// so it cannot notice the compiler install directories having changed in the registry.
-	// Updating the file that dcompile.targets registers as UpToDateCheckInput makes Visual
-	// Studio run msbuild, which then detects the changed compiler through the compiler
-	// stamped into the compile tlog (see dbuild/CompileD.cs).
-	void writeCompilerSettingsStamp(bool createOnly = false)
+	// The "Fast Up To Date Check" of the VC project system only compares file timestamps, so it
+	// cannot notice a compiler install directory having changed in the registry. Updating the
+	// stamp file that dcompile.targets registers as UpToDateCheckInput for that compiler makes
+	// Visual Studio run msbuild, which detects the changed compiler through the compiler stamped
+	// into the compile tlog (see dbuild/CompileD.cs). msbuild rewrites the stamp with the
+	// timestamp of the compiler executable, so it doesn't stay newer than the build outputs.
+	void writeCompilerSettingsStamp(string compiler, string installDir)
 	{
 		string dir = getEnvVar("LOCALAPPDATA");
 		while(dir.length && (dir[$-1] == '\\' || dir[$-1] == '/'))
 			dir = dir[0..$-1];
 		if(dir.length == 0)
 			return;
-		string path = dir ~ r"\VisualD\compilers.stamp";
+		string path = dir ~ r"\VisualD\compiler_" ~ compiler ~ ".stamp";
 		try
 		{
-			if(createOnly && std.file.exists(path))
-				return;
 			mkdirRecurse(dirName(path));
-			std.file.write(path, "DMD=" ~ DMD.InstallDir ~ "\r\nGDC=" ~ GDC.InstallDir ~ "\r\nLDC=" ~ LDC.InstallDir ~ "\r\n");
+			std.file.write(path, compiler ~ "=" ~ installDir ~ "\r\n");
 		}
 		catch(Exception e)
 		{
@@ -2634,9 +2632,13 @@ class GlobalOptions
 		string installDirs = DMD.InstallDir ~ ";" ~ GDC.InstallDir ~ ";" ~ LDC.InstallDir;
 		if(lastInstallDirs != installDirs)
 		{
+			string[] oldDirs = split(lastInstallDirs, ";");
+			string[] newDirs = split(installDirs, ";");
 			lastInstallDirs = installDirs;
 			updateColorizer = true;
-			writeCompilerSettingsStamp();
+			foreach(i, id; compilerIds) // dmd, gdc, ldc, in the order of installDirs
+				if(i < oldDirs.length && i < newDirs.length && oldDirs[i] != newDirs[i])
+					writeCompilerSettingsStamp(id, newDirs[i]);
 		}
 		if (lastShowParseErrors != showParseErrors)
 		{

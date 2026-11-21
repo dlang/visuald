@@ -11,22 +11,32 @@
     </AvailableItemName>
   </ItemGroup>
 
-  <!-- The "Fast Up To Date Check" of the VC project system only compares timestamps of
-       the project file, its imports, and the files recorded in the *.read.1.tlog files.
-       It would consider a project up to date after the compiler has been switched in
-       Tools->Options (only stored in the registry), or after the compiler has been
-       updated in place. Register the compiler executable and a file Visual D touches
-       whenever the compiler settings change as inputs of the check, so that msbuild
-       runs and can compare the compiler stamped into the compile tlog. -->
+  <!-- The "Fast Up To Date Check" of the VC project system compares timestamps only: of the
+       project and its imports, of the files recorded in the *.tlog logs, and of any
+       UpToDateCheckInput items. The compiler a project is built with is selected in
+       Tools->Options and is kept in the registry, so switching DMD/LDC/GDC changes no file
+       timestamp and goes unnoticed: the check reports the project up to date, msbuild never
+       runs, and dbuild never gets a chance to compare the compiler stamped into the compile
+       tlog (see dbuild/CompileD.cs).
+       A stamp file per compiler closes the gap. The IDE touches it when the settings of that
+       compiler change, msbuild rewrites it on every build, and it is registered below as an
+       input to the check. Note that the check ignores inputs that do not exist, and that the
+       Visual D package is not loaded for a "devenv.exe /build" command line build: such a
+       build only sees the stamp file written by the IDE, so a compiler switched by editing
+       the registry directly is noticed once the settings have been saved in the IDE. -->
   <PropertyGroup Condition="'$(DCompiler)' != 'None'">
     <DCompilerExe Condition="'$(DCompiler)' == 'LDC'">$(LDCBinDir)ldmd2.exe</DCompilerExe>
     <DCompilerExe Condition="'$(DCompiler)' != 'LDC'">$(DMDBinDir)dmd.exe</DCompilerExe>
-    <DCompilerSettingsStamp Condition="'$(DCompilerSettingsStamp)' == ''">$(LOCALAPPDATA)\VisualD\compilers.stamp</DCompilerSettingsStamp>
+    <!-- Set DCompilerSettingsStamp to keep the stamp somewhere else. -->
+    <DCompilerSettingsStamp Condition="'$(DCompilerSettingsStamp)' == ''">$(LOCALAPPDATA)\VisualD\compiler_$([System.String]::Copy('$(DCompiler)').ToLowerInvariant()).stamp</DCompilerSettingsStamp>
+    <DCompilerStampDir Condition="'$(DCompilerStampDir)' == ''">$([System.IO.Path]::GetDirectoryName('$(DCompilerSettingsStamp)'))</DCompilerStampDir>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(DCompiler)' != 'None'">
-    <UpToDateCheckInput Include="$(DCompilerExe)" Condition="Exists('$(DCompilerExe)')" />
+  <!-- Keep the stamp out of the intermediate directory - an input there makes the check fail
+       on every build. The compiler executable is registered as an input as well. -->
+  <ItemGroup Condition="'$(DCompiler)' != 'None' and '@(DCompile)' != ''">
     <UpToDateCheckInput Include="$(DCompilerSettingsStamp)" Condition="Exists('$(DCompilerSettingsStamp)')" />
+    <UpToDateCheckInput Include="$(DCompilerExe)" Condition="Exists('$(DCompilerExe)')" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -328,6 +338,16 @@
     <Message Condition="$(DCompileDebugTracking)" Text="DestFiles=@(TLogFiles->'%(DestFile)')" Importance="high" />
     <Copy SourceFiles="@(TLogFiles)"
           DestinationFiles="@(TLogFiles->'%(DestFile)')" />
+  </Target>
+
+  <!-- Rewrite the compiler stamp after each build. Its timestamp is that of the compiler
+       executable, not "now": a stamp newer than the build outputs would make the fast up to
+       date check fail on every following build. -->
+  <Target Name="_writeCompilerStamp" Condition="'$(DCompilerSettingsStamp)' != '' and Exists('$(DCompilerExe)')"
+          AfterTargets="PrepareForBuild">
+    <MakeDir Directories="$(DCompilerStampDir)" Condition="!Exists('$(DCompilerStampDir)')" />
+    <Touch Time="$([System.IO.File]::GetLastWriteTime('$(DCompilerExe)').ToString('o'))"
+           AlwaysCreate="true" Files="$(DCompilerSettingsStamp)" />
   </Target>
 
   <!-- no Inputs/Outputs to avoid skipping build if only an included file changes -->
