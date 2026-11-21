@@ -2134,6 +2134,8 @@ class SolutionItem //: IUnknown
 	string GetScope() const { return def.inScope; }
 	string GetType() const { return def.type; }
 	string GetKind() const { return def.kind; }
+	// The parameters of a function, null for the symbols that are not functions.
+	string GetArguments() const { return def.GetArguments(); }
 	long GetSize() const { return 0; }
 	const(SysTime) GetModified() const { return _modifiedDate; }
 
@@ -2553,13 +2555,16 @@ LRESULT runSearchHelperRequest(const(SearchHelperRequest)* req, const(wchar)* st
 }
 
 // Returns the results as '\n' separated records of '\t' separated fields:
-// name, kind, filename, line, type, scope, absolute filename
+// name, kind, filename, line, type, scope, absolute filename, arguments
 //
 // The file names of the symbol tables are the ones the compiler reported, which
 // usually are relative to the project the symbols were compiled from. The Code
 // Search window wants to preview the file of a result and needs an absolute path
 // for that, so the resolved path is added as an extra field. It is empty for the
 // results whose file cannot be found, such as the pseudo files of mixins.
+// The arguments are the parameters of a function as they are declared in the
+// source. The field is left out for the symbols that are not functions, so that
+// the records of an older version of visuald.dll can still be read.
 BSTR searchResults(string pattern, uint flags, int maxResults)
 {
 	string[] baseDirs;     // folders the relative file names can be relative to
@@ -2675,6 +2680,11 @@ BSTR searchResults(string pattern, uint flags, int maxResults)
 		app.put(sanitizeField(item.GetScope()));
 		app.put('\t');
 		app.put(sanitizeField(fullPath(item.GetFullPath())));
+		if(string args = item.GetArguments())
+		{
+			app.put('\t');
+			app.put(sanitizeField(args));
+		}
 	}
 
 	OutputDebugLog("search helper answered " ~ to!string(count) ~ " of " ~

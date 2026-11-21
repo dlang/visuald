@@ -327,6 +327,164 @@ string demangleType(string type, string name)
 	return s;
 }
 
+// The kinds the compiler reports for the declarations that have a parameter list.
+bool isFunctionKind(string kind)
+{
+	switch(kind)
+	{
+		case "function":
+		case "function decl":
+		case "generated function":
+		case "constructor":
+		case "destructor":
+		case "allocator":
+		case "move constructor":
+		case "static constructor":
+		case "static destructor":
+		case "shared static constructor":
+		case "shared static destructor":
+			return true;
+		default:
+			return false;
+	}
+}
+
+// The storage classes of the JSON output that can be part of a parameter, as
+// opposed to the ones of a member function or a variable declaration.
+bool isParameterStorageClass(string name)
+{
+	switch(name)
+	{
+		case "auto":
+		case "const":
+		case "enum":
+		case "immutable":
+		case "in":
+		case "inout":
+		case "lazy":
+		case "out":
+		case "ref":
+		case "return":
+		case "scope":
+		case "shared":
+			return true;
+		default:
+			return false;
+	}
+}
+
+// The parameters of a declaration as they are written in the source, separated by
+// commas and without the enclosing parentheses. null is returned for the kinds that
+// have no parameter list, an empty string for a function without parameters.
+//
+// The types of the parameters of a declaration that has been compiled are only
+// available mangled, so they are demangled here. The names of the parameters are
+// not part of the mangled type and are taken from the JSON output.
+string formatParameters(string kind, JSONValue parameters, string type)
+{
+	if(!isFunctionKind(kind))
+		return null;
+
+	string[] args;
+	if(parameters.type == JSONType.array)
+	{
+		foreach(JSONValue p; parameters.array)
+		{
+			if(p.type != JSONType.object)
+				continue;
+
+			string arg;
+			if(JSONValue* sc = "storageClass" in p.object)
+				if(sc.type == JSONType.array)
+					foreach(JSONValue s; sc.array)
+						if(s.type == JSONType.string && isParameterStorageClass(s.str))
+							arg ~= s.str ~ " ";
+
+			string ptype;
+			if(JSONValue* t = "type" in p.object)
+			{
+				if(t.type == JSONType.string)
+					ptype = t.str;
+			}
+			else if(JSONValue* d = "deco" in p.object)
+			{
+				if(d.type == JSONType.string)
+					ptype = demangleType(d.str, null);
+			}
+			if(ptype.length)
+				arg ~= strip(ptype);
+
+			string pname;
+			if(JSONValue* n = "name" in p.object)
+				if(n.type == JSONType.string)
+					pname = n.str;
+			if(pname.length)
+				arg = arg.length ? arg ~ " " ~ pname : pname;
+
+			if(JSONValue* dflt = "default" in p.object)
+				if(dflt.type == JSONType.string && dflt.str.length)
+					arg ~= " = " ~ dflt.str;
+
+			if(arg.length)
+				args ~= arg;
+		}
+
+		// The compiler leaves the ellipsis of a variadic function out of the list of
+		// its parameters, but it shows up in the type of the function. It is written
+		// after a comma for a C-style variadic ("int (int, ...)"), and directly after
+		// the type of the last parameter for a D-style one ("int (int[]...)").
+		if(string text = parametersOfText(type))
+		{
+			size_t dot = size_t.max;
+			for(size_t i = 0; ; )
+			{
+				size_t n = indexOf(text, "...", i);
+				if(n == size_t.max)
+					break;
+				dot = n;
+				i = n + 3;
+			}
+			if(dot != size_t.max)
+			{
+				size_t k = dot;
+				while(k && (text[k - 1] == ' ' || text[k - 1] == '\t'))
+					--k;
+				bool standalone = !k || text[k - 1] == ',' || text[k - 1] == '(';
+				if(standalone || !args.length)
+					args ~= "...";
+				else
+					args[$ - 1] ~= "...";
+			}
+		}
+	}
+	else
+	{
+		// Symbol tables of older versions of the compiler may not list the parameters
+		// of a function, but its type contains them.
+		if(string text = parametersOfText(type))
+			return text;
+	}
+	return args.join(", ");
+}
+
+// The text of the parameter list of a function type, which is the last group of
+// parentheses of the type.
+private string parametersOfText(string type)
+{
+	if(type.length == 0 || type[$-1] != ')')
+		return null;
+
+	int level = 0;
+	for(int i = cast(int)type.length - 1; i >= 0; i--)
+	{
+		if(type[i] == ')')
+			level++;
+		else if(type[i] == '(' && --level == 0)
+			return strip(type[i+1 .. $-1]);
+	}
+	return null;
+}
+
 void getDeclarationInfo(D)(D def, JSONValue[string] obj)
 {
 	if(JSONValue* n = "name" in obj)
@@ -346,6 +504,13 @@ void getDeclarationInfo(D)(D def, JSONValue[string] obj)
 	if(JSONValue* dec = "deco" in obj)
 		if(dec.type == JSONType.string)
 			def.deco = dec.str;
+
+	// The parameters of a function and the template parameters of a template are
+	// kept unformatted, so that the types of the parameters need not be demangled
+	// for the declarations that are never displayed.
+	if(JSONValue* prm = "parameters" in obj)
+		if(prm.type == JSONType.array)
+			def.parameters = *prm;
 }
 
 class LibraryInfo
@@ -672,6 +837,13 @@ struct Definition
 
 	string inScope; // enclosing scope
 
+	JSONValue parameters; // the parameters of a function, see formatParameters
+
+	string GetArguments() const
+	{
+		return formatParameters(kind, parameters, type);
+	}
+
 	ParameterInfo* paramInfo;
 	ParameterInfo* GetParamInfo()
 	{
@@ -723,6 +895,7 @@ struct Definition
 		kind = node.kind;
 		_type = node._type;
 		deco = node.deco;
+		parameters = node.parameters;
 	}
 }
 
@@ -968,7 +1141,8 @@ class BrowseNode
 	string name;
 	string kind;
 	string deco;
-	
+	JSONValue parameters; // the parameters of a function, see formatParameters
+
 	private string _type;
 	@property string type() { return _type; }
 

@@ -162,8 +162,9 @@ namespace vdext17
         }
 
         // visuald.dll reports one record per line, the fields separated by tabs:
-        // name, kind, filename, line, type, scope, absolute filename. The absolute
-        // filename is empty for the results whose file could not be found.
+        // name, kind, filename, line, type, scope, absolute filename, arguments. The
+        // absolute filename is empty for the results whose file could not be found,
+        // and the arguments are left out for the symbols that are not functions.
         void AddResults(string results, string pattern, ISearchCallback callback)
         {
             if (string.IsNullOrEmpty(results))
@@ -189,6 +190,7 @@ namespace vdext17
                     CultureInfo.InvariantCulture, out line) ? line : -1;
                 item.Type = fields[4];
                 item.Scope = fields[5];
+                item.Arguments = fields.Length > 7 ? fields[7] : null;
                 item.Pattern = pattern ?? string.Empty;
 
                 string id;
@@ -244,6 +246,9 @@ namespace vdext17
         public string FullPath = string.Empty;
         public string Type = string.Empty;
         public string Scope = string.Empty;
+        // The parameters of a function as they are declared in the source. The field
+        // is null for the symbols that are not functions.
+        public string Arguments;
         public int Line = -1;
         // The query the item matched, used to highlight the match in the preview.
         public string Pattern = string.Empty;
@@ -303,6 +308,13 @@ namespace vdext17
                     return Scope;
                 return Path;
             }
+        }
+
+        // The Code Search window shows the symbols of the other languages with the
+        // parameters of their functions, so the parameters are added to the name.
+        public string Title
+        {
+            get { return Arguments == null ? Name : Name + "(" + Arguments + ")"; }
         }
     }
 
@@ -534,7 +546,7 @@ namespace vdext17
         readonly string _resultId;
 
         public DSearchResultView(DSearchItemsSource source, string resultId, DSearchItem item)
-            : base(item.Name, item.IsFile ? string.Empty :
+            : base(item.Title, item.IsFile ? string.Empty :
                 (item.Scope.Length > 0 ? item.Scope : item.Type))
         {
             _source = source;
