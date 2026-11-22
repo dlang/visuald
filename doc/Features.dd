@@ -19,6 +19,7 @@ Ddoc
    $(UL
     $(LI integrates cv2pdb and mago for seamless debugger integration)
     $(LI or plugs into the VS debug engine as a language extension)
+    $(LI debugs code the compiler evaluates at compile time (CTFE))
    )
   )
   $(LI Language Service

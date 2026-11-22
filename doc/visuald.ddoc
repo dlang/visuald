@@ -34,6 +34,7 @@ SUBNAV=$(SUBNAV_TEMPLATE
             vcxproject.html, VC Project Integration,
             CppConversion.html, C++ to D,
             Debugging.html, Debugging,
+            CtfeDebugging.html, CTFE Debugging,
             CompileCommands.html, Compile Commands,
             Profiling.html, Profiling,
             Coverage.html, Code Coverage,
