@@ -350,6 +350,54 @@ int GetDTE(dte.DTE *lppaReturn)
 	return _dte.get_DTE(lppaReturn);
 }
 
+///////////////////////////////////////////////////////////////////////////////
+// Writes the editor buffers of all modified documents to disk, as starting a
+// regular debug session does.
+//
+// A document that has no file name yet asks the user for one, and that request
+// can be canceled, so the D documents that are still not saved are returned.
+string[] saveModifiedDocuments()
+{
+	string[] unsaved;
+
+	dte2.DTE2 env = GetDTE();
+	if(env is null)
+		return unsaved;
+	scope(exit) release(env);
+
+	dte.Documents docs;
+	if(env.get_Documents(&docs) != S_OK || docs is null)
+		return unsaved;
+	scope(exit) release(docs);
+
+	docs.SaveAll();
+
+	int count = 0;
+	docs.get_Count(&count);
+	for(int i = 1; i <= count; i++)
+	{
+		VARIANT index;
+		index.vt = VT_I4;
+		index.lVal = i;
+		dte.Document doc;
+		if(FAILED(docs.Item(index, &doc)) || doc is null)
+			continue;
+		scope(exit) release(doc);
+
+		VARIANT_BOOL isSaved = VARIANT_FALSE;
+		if(doc.get_Saved(&isSaved) != S_OK || isSaved)
+			continue;
+
+		BSTR bstrName;
+		if(doc.get_FullName(&bstrName) != S_OK)
+			continue;
+		string name = detachBSTR(bstrName);
+		string ext = extension(name);
+		unsaved ~= name;
+	}
+	return unsaved;
+}
+
 
 string getStringProperty(dte.Properties props, string propName, string def = null)
 {

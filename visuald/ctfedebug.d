@@ -27,6 +27,7 @@ import visuald.vdserverclient;
 import stdext.path;
 import stdext.string;
 
+import std.algorithm : canFind;
 import std.array;
 import std.conv;
 import std.file;
@@ -71,6 +72,18 @@ HRESULT StartCtfeDebug()
 						   MB_OK | MB_ICONINFORMATION, "CTFE Debugger");
 		return S_FALSE;
 	}
+
+	// The compiler analyzes the files on disk rather than the editor buffers.
+	string[] unsaved = saveModifiedDocuments();
+	if (canFind(unsaved, file))
+	{
+		UtilMessageBox("The source file in the active editor is not saved on disk.\n"
+						   ~ "Save it to start a CTFE debug session.",
+						   MB_OK | MB_ICONINFORMATION, "CTFE Debugger");
+		return S_FALSE;
+	}
+	foreach (name; unsaved)
+		writeToBuildOutputPane("CTFE debug: " ~ name ~ " is not saved, analyzing the file on disk\n");
 
 	CtfeLaunchConfig cfg = getCtfeLaunchConfig(file);
 	if (cfg.adapter is null || !std.file.exists(cfg.adapter))
@@ -126,6 +139,13 @@ string getActiveDSourceFile()
 // servers will do. Fall back to the one in the installation directory.
 string findCtfeDebugAdapter()
 {
+	version(all)
+	{
+		// for trying intermediate build without reinstalling
+		string dbg = r"c:\s\d\visuald\trunk\bin\Debug COFF32\x64\dmdserver.exe";
+		if (std.file.exists(dbg))
+			return dbg;
+	}
 	if (string exe = findDmdServer())
 		return exe;
 	return buildPath(Package.GetGlobalOptions().VisualDInstallDir, "dmdserver.exe");
@@ -301,13 +321,3 @@ HRESULT launchCtfeDebugEngine(const CtfeLaunchConfig cfg, string options)
 	VsDebugTargetProcessInfo info;
 	return dbg4.LaunchDebugTargets4(1, &tgt, &info);
 }
-
-int test()
-{
-	int s = 0;
-	for(int i = 1; i < 10; i++)
-		s += i;
-	return s;
-}
-
-enum sum = test();
