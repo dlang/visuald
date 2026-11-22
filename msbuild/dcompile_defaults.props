@@ -114,6 +114,7 @@
       <DRuntimeLibrary>Phobos</DRuntimeLibrary>
       <CRuntimeLibrary>MultiThreaded</CRuntimeLibrary>
       <EnableDebugMixin>false</EnableDebugMixin>
+      <JSONFile>$(IntDir)$(ProjectName).json</JSONFile>
       <!-- do not provide empty strings as default, they will show up on the generated command line
       <ObjectFileName></ObjectFileName>
       <DocDir></DocDir>

@@ -620,6 +620,7 @@
   <ItemGroup>
     <Compile Include="CompileD.cs" />
     <Compile Include="CompileDOpt.cs" />
+    <Compile Include="MergeJSONFiles.cs" />
     <Compile Include="MultiToolTaskVisualD.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="VCProjectInterop.cs" />

@@ -51,6 +51,7 @@
   
   <UsingTask TaskName="dbuild.CompileD" AssemblyFile="$(DbuildCompileDDLLPath)" />
   <UsingTask TaskName="dbuild.MultiToolTaskVisualD" AssemblyFile="$(DbuildCompileDDLLPath)" />
+  <UsingTask TaskName="dbuild.MergeJSONFiles" AssemblyFile="$(DbuildCompileDDLLPath)" />
 
   <UsingTask TaskName="SetEnvironmentVariable" TaskFactory="CodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.v12.0.dll">
     <ParameterGroup>
@@ -304,6 +305,28 @@
       </DCompile>
     </ItemGroup>
 
+    <!-- Every compilation unit invokes the compiler with the JSON file configured for the project,
+         so each invocation replaces the browse information written by the previous one. Give the
+         units their own files if the project builds more than one; "_mergeJSONFiles" combines them
+         into the configured file again. -->
+    <ItemGroup Condition="@(DCompile->Metadata('SanitizedObjectFileName')->Distinct()->Count()) &gt; 1">
+      <DCompile Update="@(DCompile)" Condition="'%(DCompile.JSONFile)' != ''">
+        <_JSONFileMerged>%(DCompile.JSONFile)</_JSONFileMerged>
+      </DCompile>
+      <DCompile Update="@(DCompile)" Condition="'%(DCompile._JSONFileMerged)' != ''">
+        <_JSONFileDir>$([System.IO.Path]::GetDirectoryName('%(DCompile.JSONFile)'))</_JSONFileDir>
+        <_JSONFileName>$([System.IO.Path]::GetFileNameWithoutExtension('%(DCompile.JSONFile)'))</_JSONFileName>
+        <_JSONFileExt>$([System.IO.Path]::GetExtension('%(DCompile.JSONFile)'))</_JSONFileExt>
+      </DCompile>
+      <DCompile Update="@(DCompile)" Condition="'%(DCompile._JSONFileMerged)' != '' and '%(DCompile._JSONFileDir)' == ''">
+        <JSONFile>%(DCompile._JSONFileName)_%(DCompile.CompileUnit)%(DCompile._JSONFileExt)</JSONFile>
+      </DCompile>
+      <DCompile Update="@(DCompile)" Condition="'%(DCompile._JSONFileMerged)' != '' and '%(DCompile._JSONFileDir)' != ''">
+        <JSONFile>%(DCompile._JSONFileDir)\%(DCompile._JSONFileName)_%(DCompile.CompileUnit)%(DCompile._JSONFileExt)</JSONFile>
+      </DCompile>
+    </ItemGroup>
+    <Message Condition="$(DCompileDebugTracking)" Text="JSONFile='%(DCompile.JSONFile)'" Importance="high" />
+
   </Target>
 
   <!-- generate tlog files into separate folder -->
@@ -338,6 +361,12 @@
     <Message Condition="$(DCompileDebugTracking)" Text="DestFiles=@(TLogFiles->'%(DestFile)')" Importance="high" />
     <Copy SourceFiles="@(TLogFiles)"
           DestinationFiles="@(TLogFiles->'%(DestFile)')" />
+  </Target>
+
+  <!-- Write the browse information of all compilation units to the JSON file configured for the
+       project (see "_sanitizeOptions"), so the Object Browser sees the modules of every unit. -->
+  <Target Name="_mergeJSONFiles" AfterTargets="_DMD" Condition="'@(DCompile)' != ''">
+    <dbuild.MergeJSONFiles DCompileItems="@(DCompile)" DebugTracking="$(DCompileDebugTracking)" />
   </Target>
 
   <!-- Rewrite the compiler stamp after each build. Its timestamp is that of the compiler
