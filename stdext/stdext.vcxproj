@@ -400,8 +400,8 @@
       <Warnings>None</Warnings>
       <BoundsCheck>
       </BoundsCheck>
-      <CompilationModel>File</CompilationModel>
       <ImportPaths>..</ImportPaths>
+      <AdditionalOptions>-lib %(AdditionalOptions)</AdditionalOptions>
     </DCompile>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug COFF32|x64'">

@@ -69,26 +69,23 @@ enum string[2][] dmdStatics =
 [
 	["_D3dmd5clone12buildXtoHashFCQBa7dstruct17StructDeclarationPSQCg6dscope5ScopeZ8tftohashCQDh5mtype12TypeFunction", "TypeFunction"],
 	// < 2.110
-	// ["_D3dmd7dstruct15search_toStringRCQBfQBe17StructDeclarationZ10tftostringCQCs5mtype12TypeFunction", "TypeFunction"],
-	// 2.110 to 2.111
-	// ["_D3dmd7dstruct15search_toStringFCQBfQBe17StructDeclarationZ10tftostringCQCs5mtype12TypeFunction", "TypeFunction"],
-	// 2.112
-	["_D3dmd9semantic315search_toStringFCQBh7dstruct17StructDeclarationZ10tftostringCQCz5mtype12TypeFunction", "TypeFunction"],
-	// 2.103 to 2.111
-	// ["_D3dmd7dmodule6Module11loadStdMathFZ8std_mathCQBsQBrQBm", "Module"],
-	// ["_D3dmd7dmodule6Module14loadCoreAtomicFZ11core_atomicCQBzQByQBt", "Module"],
-	// 2.112
-	[sbv("",        "_D3dmd10dsymbolsem11loadStdMathFZ8std_mathCQBp7dmodule6Module",
+	[sbv("",        "_D3dmd7dstruct15search_toStringRCQBfQBe17StructDeclarationZ10tftostringCQCs5mtype12TypeFunction",
+	     "2.110",   "_D3dmd7dstruct15search_toStringFCQBfQBe17StructDeclarationZ10tftostringCQCs5mtype12TypeFunction",
+	     "2.112",   "_D3dmd9semantic315search_toStringFCQBh7dstruct17StructDeclarationZ10tftostringCQCz5mtype12TypeFunction"),
+	 "TypeFunction"],
+	[sbv("",        "_D3dmd7dmodule6Module11loadStdMathFZ8std_mathCQBsQBrQBm",
+		 "2.112",   "_D3dmd10dsymbolsem11loadStdMathFZ8std_mathCQBp7dmodule6Module",
 		 "2.114",   ""),
 	 "Module"],
-	[sbv("",        "_D3dmd10dsymbolsem14loadCoreAtomicFZ11core_atomicCQBw7dmodule6Module",
+	[sbv("",        "_D3dmd7dmodule6Module14loadCoreAtomicFZ11core_atomicCQBzQByQBt",
+		 "2.112",   "_D3dmd10dsymbolsem14loadCoreAtomicFZ11core_atomicCQBw7dmodule6Module",
 		 "2.114",   ""),
 	 "Module"],
 
 	// up to 2.110
 	[sbv("",        "_D3dmd4func15FuncDeclaration8genCfuncRPSQBm4root5array__T5ArrayTCQCl5mtype9ParameterZQBcCQDjQy4TypeCQDu10identifier10IdentifiermZ2stCQFb7dsymbol12DsymbolTable",
-	     "2.111",   "_D3dmd4func15FuncDeclaration8genCfuncRPSQBm4root5array__T5ArrayTCQCl5mtype9ParameterZQBcCQDjQy4TypeCQDu10identifier10IdentifierEQEw8astenums3STCZ2stCQFr7dsymbol12DsymbolTable",
-	     "2.111.1", "_D3dmd4func15FuncDeclaration8genCfuncFPSQBm4root5array__T5ArrayTCQCl5mtype9ParameterZQBcCQDjQy4TypeCQDu10identifier10IdentifierEQEw8astenums3STCZ2stCQFr7dsymbol12DsymbolTable",
+	   //"2.111",   "_D3dmd4func15FuncDeclaration8genCfuncRPSQBm4root5array__T5ArrayTCQCl5mtype9ParameterZQBcCQDjQy4TypeCQDu10identifier10IdentifierEQEw8astenums3STCZ2stCQFr7dsymbol12DsymbolTable",
+	     "2.111.0", "_D3dmd4func15FuncDeclaration8genCfuncFPSQBm4root5array__T5ArrayTCQCl5mtype9ParameterZQBcCQDjQy4TypeCQDu10identifier10IdentifierEQEw8astenums3STCZ2stCQFr7dsymbol12DsymbolTable",
 		 "2.113",   "_D3dmd7funcsem8genCfuncFPSQy4root5array__T5ArrayTCQBw5mtype9ParameterZQBcCQCuQy4TypeCQDf10identifier10IdentifierEQEh8astenums3STCZ2stCQFc7dsymbol12DsymbolTable"),
 	 "DsymbolTable"],
 
@@ -115,25 +112,25 @@ enum string[2][] dmdStatics =
 	["_D3dmd7typesem12typeSemanticFCQBc5mtype4TypeSQBr8location3LocPSQCj6dscope5ScopeZ11visitAArrayMFCQDqQCo10TypeAArrayZ4fcmpCQEp4func15FuncDeclaration", "FuncDeclaration"],
 	["_D3dmd7typesem12typeSemanticFCQBc5mtype4TypeSQBr8location3LocPSQCj6dscope5ScopeZ11visitAArrayMFCQDqQCo10TypeAArrayZ5fhashCQEq4func15FuncDeclaration", "FuncDeclaration"],
 
-	// <= 2.111
-	// ["_D3dmd7typesem6dotExpFCQv5mtype4TypePSQBk6dscope5ScopeCQCb10expression10ExpressionCQDdQBc8DotIdExpEQDtQCz10DotExpFlagZ11visitAArrayMFCQFcQEi10TypeAArrayZ8fd_aaLenCQGf4func15FuncDeclaration", "FuncDeclaration"],
+	[sbv("",        "_D3dmd7typesem6dotExpFCQv5mtype4TypePSQBk6dscope5ScopeCQCb10expression10ExpressionCQDdQBc8DotIdExpEQDtQCz10DotExpFlagZ11visitAArrayMFCQFcQEi10TypeAArrayZ8fd_aaLenCQGf4func15FuncDeclaration",
+		 "2.112",   ""),
+	 "FuncDeclaration"],
 
 	["_D3dmd7typesem6dotExpFCQv5mtype4TypePSQBk6dscope5ScopeCQCb10expression10ExpressionCQDdQBc8DotIdExpEQDtQCz10DotExpFlagZ8noMemberMFQEdQDsQDdCQFh10identifier10IdentifieriZ4nesti", "int"],
 	//["_D3dmd6dmacro10MacroTable6expandMFKSQBi6common9outbuffer9OutBufferkKkAxaZ4nesti", "int"], // x86
 
-	// <= 2.111
-	// ["_D3dmd7dmodule6Module19runDeferredSemanticRZ6nestedi", "int"],
-	// 2.112
-	["_D3dmd10dsymbolsem19runDeferredSemanticFZ6nestedi", "int"],
+	[sbv("",        "_D3dmd7dmodule6Module19runDeferredSemanticRZ6nestedi",
+	     "2.112",   "_D3dmd10dsymbolsem19runDeferredSemanticFZ6nestedi"),
+	 "int"],
 
 	["_D3dmd10dsymbolsem22DsymbolSemanticVisitor5visitMRCQBx9dtemplate13TemplateMixinZ4nesti", "int"],
 
-	// <= 2.111
-	// ["_D3dmd9dtemplate16TemplateInstance16tryExpandMembersMFPSQCc6dscope5ScopeZ4nesti", "int"],
-	// ["_D3dmd9dtemplate16TemplateInstance12trySemantic3MFPSQBy6dscope5ScopeZ4nesti", "int"],
-	// 2.112
-	["_D3dmd11templatesem16tryExpandMembersFCQBl9dtemplate16TemplateInstancePSQCs6dscope5ScopeZ4nesti", "int"],
-	["_D3dmd11templatesem12trySemantic3FCQBh9dtemplate16TemplateInstancePSQCo6dscope5ScopeZ4nesti", "int"],
+	[sbv("",        "_D3dmd9dtemplate16TemplateInstance16tryExpandMembersMFPSQCc6dscope5ScopeZ4nesti",
+	     "2.112",   "_D3dmd11templatesem16tryExpandMembersFCQBl9dtemplate16TemplateInstancePSQCs6dscope5ScopeZ4nesti"),
+	 "int"],
+	[sbv("",        "_D3dmd9dtemplate16TemplateInstance12trySemantic3MFPSQBy6dscope5ScopeZ4nesti",
+	     "2.112",   "_D3dmd11templatesem12trySemantic3FCQBh9dtemplate16TemplateInstancePSQCo6dscope5ScopeZ4nesti"),
+	 "int"],
 
 	["_D3dmd13expressionsem25ExpressionSemanticVisitor5visitMRCQCd10expression7CallExpZ4nesti", "int"],
 	["_D3dmd5lexer5Lexer12stringbufferSQBf6common9outbuffer9OutBuffer", "OutBuffer"],
@@ -155,9 +152,9 @@ enum string[2][] dmdStatics =
 	["_D3dmd7arrayop7arrayOpFCQw10expression6BinExpPSQBt6dscope5ScopeZQByCQCo9dtemplate19TemplateDeclaration", "TemplateDeclaration"],
 	["_D3dmd6errors18colorHighlightCodeFNbKSQBk6common9outbuffer9OutBufferZ6nestedi", "int"],
 	// to 2.111
-	// ["_D3dmd7dmodule6Module18loadCoreStdcConfigFZ16core_stdc_configCQCiQChQCc", "Module"],
-	// 2.112
-	["_D3dmd10dsymbolsem18loadCoreStdcConfigFZ16core_stdc_configCQCf7dmodule6Module", "Module"],
+	[sbv("",        "_D3dmd7dmodule6Module18loadCoreStdcConfigFZ16core_stdc_configCQCiQChQCc",
+	     "2.112",   "_D3dmd10dsymbolsem18loadCoreStdcConfigFZ16core_stdc_configCQCf7dmodule6Module"),
+	 "Module"],
 
 	// EscapeState.reset not accessible in package dmd
 	[sbv("",      "_D3dmd6escape11EscapeState17scopeInferFailureHiCQBu10rootobject10RootObject",
@@ -171,7 +168,9 @@ enum string[2][] dmdStatics =
 	["_D3dmd7typesem21getComplexLibraryTypeFSQBl8location3LocPSQCd6dscope5ScopeEQCu8astenums2TYZ14complex_doubleCQEb5mtype4Type", "Type" ],
 	["_D3dmd7typesem21getComplexLibraryTypeFSQBl8location3LocPSQCd6dscope5ScopeEQCu8astenums2TYZ12complex_realCQDz5mtype4Type", "Type" ],
 
-	["_D3dmd11templatesem17emptyArrayElementCQBl10expression10Expression", "Expression"],
+	[sbv("",      "_D3dmd9dtemplate17emptyArrayElementCQBi10expression10Expression",
+		 "2.112", "_D3dmd11templatesem17emptyArrayElementCQBl10expression10Expression"),
+	 "Expression"],
 ];
 
 string cmangled(string s)
@@ -273,7 +272,10 @@ void dmdInit()
 	location_init();
 
 	target._init(global.params); // needed by Type._init
-	Type_init();
+	static if (build_for_version >= "2.112")
+		Type_init();
+	else
+		Type._init();
 	Module._init();
 	CTFloat.initialize();
 	objc._init();
@@ -574,7 +576,10 @@ void dmdReinit()
 	target.deinitialize();
 	setTargetBuildDefaults(target);
 	target._init(global.params); // needed by Type._init
-	Type_reinit();
+	static if (build_for_version >= "2.112")
+		Type_reinit();
+	else
+		Type._reinit();
 
 	// assume object.d unmodified otherwis
 	Module.moduleinfo = null;
