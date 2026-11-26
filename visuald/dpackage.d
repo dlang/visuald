@@ -30,6 +30,7 @@ import stdext.string;
 import stdext.registry;
 
 import visuald.comutil;
+import visuald.disasm;
 import visuald.hierutil;
 import visuald.hierarchy;
 import visuald.stringutil;
@@ -114,6 +115,7 @@ const GUID    g_profileWinCLSID          = uuid("002a2de9-8bb6-484d-9807-7e4ad40
 const GUID    g_tokenReplaceWinCLSID     = uuid("002a2de9-8bb6-484d-9808-7e4ad4084715");
 const GUID    g_outputPaneCLSID          = uuid("002a2de9-8bb6-484d-9809-7e4ad4084715");
 const GUID    g_CppWizardWinCLSID        = uuid("002a2de9-8bb6-484d-980a-7e4ad4084715");
+const GUID    g_DisasmWinCLSID           = uuid("002a2de9-8bb6-484d-9830-7e4ad4084715");
 
 const GUID    g_omLibraryManagerCLSID    = uuid("002a2de9-8bb6-484d-980b-7e4ad4084715");
 const GUID    g_omLibraryCLSID           = uuid("002a2de9-8bb6-484d-980c-7e4ad4084715");
@@ -639,6 +641,7 @@ version(none)
 				case CmdDustMite:
 				case CmdBuildPhobos:
 				case CmdShowProfile:
+				case CmdShowDisasm:
 				case CmdShowLangPage:
 				case CmdShowWebsite:
 				case CmdDelLstFiles:
@@ -713,6 +716,11 @@ version(none)
 		if(nCmdID == CmdShowProfile)
 		{
 			showProfilerWindow();
+			return S_OK;
+		}
+		if(nCmdID == CmdShowDisasm)
+		{
+			showDisasmWindow();
 			return S_OK;
 		}
 		if(nCmdID == CmdShowLangPage)

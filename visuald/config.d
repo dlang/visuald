@@ -326,6 +326,7 @@ class ProjectOptions
 		debugEngine = 2;
 		symdebugref = true;
 		enableMixin = false;
+		mscoff = true;
 
 		filesToClean = "*.obj;*.cmd;*.build;*.json;*.dep;*.tlog";
 		setX64(x64);

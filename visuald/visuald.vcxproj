@@ -539,6 +539,7 @@
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>
+    <DCompile Include="disasm.d" />
     <DCompile Include="workaround.d" />
     <DCompile Include="colorizer.d" />
     <DCompile Include="completion.d" />

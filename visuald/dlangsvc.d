@@ -11,6 +11,7 @@ module visuald.dlangsvc;
 // import diamond;
 
 import visuald.comutil;
+import visuald.disasm;
 import visuald.lexutil;
 import visuald.logutil;
 import visuald.chiernode;
@@ -654,9 +655,9 @@ class LanguageService : DisposingComObject,
 		if (src.mDisasmFile.length)
 		{
 			int asmline = src.getLineInDisasm(line);
-			if (asmline < 0)
-				return false;
-			return jumpToDefinitionInCodeWindow("", src.mDisasmFile, asmline, 0, false);
+			if (asmline >= 0)
+				updateDisasmLine(asmline);
+			return true; // the disassembly is shown in its own window, not in the Code Definition Window
 		}
 
 		int startIdx, endIdx;
@@ -2509,7 +2510,7 @@ class Source : DisposingComObject, IVsUserDataEvents, IVsTextLinesEvents,
 			mDisasmSymInfo = readDisasmFile(asmfile);
 			mDisasmLineInfo = readLineInfoFile(linefile, GetFileName());
 
-			// force update to Code Definition Window
+			// select the disassembly of the current source line in the disasm window
 			auto langsvc = Package.GetLanguageService();
 			int line, idx;
 			if (langsvc.mLastActiveView && langsvc.mLastActiveView.mView &&
@@ -2519,7 +2520,7 @@ class Source : DisposingComObject, IVsUserDataEvents, IVsTextLinesEvents,
 			reloadTextBuffer(mDisasmFile);
 
 			int asmline = getLineInDisasm(line);
-			jumpToDefinitionInCodeWindow("", mDisasmFile, asmline, 0, true);
+			showDisasmFile(mDisasmFile, asmline);
 		}
 		catch(Exception e)
 		{

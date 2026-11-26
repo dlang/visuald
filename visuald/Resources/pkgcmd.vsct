@@ -203,6 +203,16 @@
                 <LocCanonicalName>CompileAndDisasm</LocCanonicalName>
             </Strings>
         </Button>
+        <Button guid="g_commandSetCLSID" id="CmdShowDisasm" priority="0xF300" type="Button">
+            <Parent guid="g_commandSetCLSID" id="IDG_VD_BUILD"/>
+            <Strings>
+                <ButtonText>Open Disasm Window</ButtonText>
+                <MenuText>Open &amp;Disasm Window</MenuText>
+                <ToolTipText>Open Window from Compile and Disassemble</ToolTipText>
+                <CanonicalName>OpenDisasmWindow</CanonicalName>
+                <LocCanonicalName>OpenDisasmWindow</LocCanonicalName>
+            </Strings>
+        </Button>
         <Button guid="g_commandSetCLSID" id="CmdDustMite" priority="0xF300" type="Button">
             <Parent guid="g_commandSetCLSID" id="IDG_VD_BUILD"/>
             <Strings>

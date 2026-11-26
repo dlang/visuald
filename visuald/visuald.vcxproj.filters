@@ -117,6 +117,7 @@
     <DCompile Include="windows.d" />
     <DCompile Include="wmmsg.d" />
     <DCompile Include="xmlwrap.d" />
+    <DCompile Include="disasm.d" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="visuald.rc">
