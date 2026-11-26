@@ -51,16 +51,16 @@ import dmd.dscope : Scope;
 import dmd.dtemplate : TemplateInstance, TemplateDeclaration, Tuple, isExpression, isType, isTuple, isDsymbol;
 import dmd.astenums : STC;
 import dmd.errors : diagnosticHandler;
-import dmd.expression : CTFEExp, Expression, IntegerExp, NullExp, RealExp, StringExp,
-	StructLiteralExp;
+import dmd.expression : CTFEExp, Expression, IntegerExp, NullExp, RealExp, SliceExp,
+	StringExp, StructLiteralExp;
 import dmd.root.ctfloat : real_t;
 import dmd.rootobject : RootObject;
 import dmd.globals : dinteger_t;
 import dmd.identifier : Identifier;
 import dmd.location : Loc, SourceLoc;
 import dmd.statement : Statement;
-import dmd.mtype : Type;
-import dmd.typesem : toBasetype, isUnsigned;
+import dmd.mtype : Type, TypeSArray, isSomeChar;
+import dmd.typesem; // : toBasetype, isUnsigned;
 
 import core.stdc.stdarg : va_list;
 import core.stdc.stdio : vsnprintf, FILE, stdout, stderr, fileno, fflush, setvbuf,
@@ -1944,6 +1944,10 @@ final class CtfeDebugSession
 		if (value is null)
 			return result;
 
+		// the value of an array holds its elements out of its own, a slice points
+		// into the array it was taken from, and both expand to the elements they show
+		Expression basis;
+
 		if (auto sl = aggregateLiteral(value))
 		{
 			if (sl.elements is null)
@@ -1958,13 +1962,11 @@ final class CtfeDebugSession
 				result ~= makeVariable(name, ex ? ex.type : null, ex);
 			}
 		}
-		else if (auto al = value.isArrayLiteralExp())
+		else if (Expression[] elems = arrayElements(value, basis))
 		{
-			if (al.elements is null)
-				return result;
-			foreach (size_t i, Expression ex; (*al.elements)[])
+			foreach (size_t i, Expression ex; elems)
 			{
-				Expression v = ex ? ex : al.basis;
+				Expression v = ex ? ex : basis;
 				result ~= makeVariable("[" ~ to!string(i) ~ "]", v ? v.type : null, v);
 			}
 		}
@@ -2022,6 +2024,129 @@ final class CtfeDebugSession
 				if (v !is null && (v.ident is null || v.ident.toString() != "__monitor"))
 					fields ~= v;
 		return fields;
+	}
+
+	/// The elements the value of an array shows as its children: the elements a
+	/// literal holds, and those of the array a slice was taken from cut to the range
+	/// the slice covers.  `basis` is the value of the elements the literal of the
+	/// array does not hold out of its own.  Empty for a value that is not an array,
+	/// and for a string: the characters of a string are what the debugger writes out
+	/// for it, they are not children of their own.
+	static Expression[] arrayElements(Expression e, out Expression basis)
+	{
+		return e !is null && isStringArray(e) ? null : arrayValues(e, basis);
+	}
+
+	/// The same without the exception for strings, which are written out in full for
+	/// a value even though their characters are not children of their own.
+	static Expression[] arrayValues(Expression e, out Expression basis)
+	{
+		basis = null;
+		if (e is null)
+			return null;
+
+		if (auto al = e.isArrayLiteralExp())
+		{
+			basis = al.basis;
+			return al.elements ? (*al.elements)[] : null;
+		}
+
+		SliceExp se = e.isSliceExp();
+		if (se is null)
+			return null;
+
+		// a slice of a slice points into the array the inner one points into
+		Expression baseBasis;
+		Expression[] stored = arrayValues(se.e1, baseBasis);
+		long lo, hi;
+		if (!sliceBounds(se, arrayLength(se.e1), lo, hi))
+			return null;
+
+		Expression[] result;
+		result.length = cast(size_t) (hi - lo);
+		foreach (size_t i; 0 .. result.length)
+		{
+			size_t idx = cast(size_t) lo + i;
+			Expression el = idx < stored.length ? stored[idx] : null;
+			result[i] = el ? el : baseBasis;
+		}
+		return result;
+	}
+
+	/// How many elements the value of an array, of a slice, or of a string holds.
+	static long arrayLength(Expression e)
+	{
+		if (e is null)
+			return 0;
+
+		if (auto al = e.isArrayLiteralExp())
+			return al.elements ? cast(long) (*al.elements).length : arrayDim(e);
+		if (auto se = e.isStringExp())
+		{
+			auto s = se.peekString();
+			return s is null ? 0 : cast(long) s.length;
+		}
+		if (auto aa = e.isAssocArrayLiteralExp())
+			return aa.keys ? cast(long) (*aa.keys).length : 0;
+
+		if (auto sl = e.isSliceExp())
+		{
+			long lo, hi;
+			return sliceBounds(sl, arrayLength(sl.e1), lo, hi) ? hi - lo : 0;
+		}
+		return arrayDim(e);
+	}
+
+	/// The range of the array a slice covers: the lower bound is 0 and the upper
+	/// bound the length of the array when the slice leaves one of them out.  False
+	/// when the bounds are not the numbers of the array the slice was taken from.
+	static bool sliceBounds(SliceExp se, long length, out long lo, out long hi)
+	{
+		lo = 0;
+		hi = length;
+
+		long v;
+		bool uns;
+		if (se.lwr !is null)
+		{
+			if (!evalInt(se.lwr, v, uns))
+				return false;
+			lo = v;
+		}
+		if (se.upr !is null)
+		{
+			if (!evalInt(se.upr, v, uns))
+				return false;
+			hi = v;
+		}
+
+		if (lo < 0)
+			lo = 0;
+		if (hi > length)
+			hi = length;
+		return lo <= hi;
+	}
+
+	/// How many elements a value of a static array holds when its literal does not
+	/// store them out of its own.
+	static long arrayDim(Expression e)
+	{
+		Type t = e.type ? e.type.toBasetype() : null;
+		TypeSArray sa = t ? t.isTypeSArray() : null;
+		long v;
+		bool uns;
+		return sa && sa.dim && evalInt(sa.dim, v, uns) ? v : 0;
+	}
+
+	/// True for the value of a string, which the debugger writes out in full rather
+	/// than expanding into its characters.
+	static bool isStringArray(Expression e)
+	{
+		if (e.isStringExp() !is null)
+			return true;
+
+		Type t = e.type ? e.type.toBasetype() : null;
+		return t !is null && t.isString();
 	}
 
 	static string variableName(VarDeclaration v)
@@ -2093,8 +2218,9 @@ final class CtfeDebugSession
 
 		if (auto sl = aggregateLiteral(value))
 			return sl.elements && (*sl.elements).length ? newHandle(e) : 0;
-		if (auto al = value.isArrayLiteralExp())
-			return al.elements && (*al.elements).length ? newHandle(e) : 0;
+		Expression basis;
+		if (arrayElements(value, basis).length)
+			return newHandle(e);
 		if (auto aa = value.isAssocArrayLiteralExp())
 			return aa.keys && aa.values && (*aa.keys).length ? newHandle(e) : 0;
 		return 0;
@@ -2149,8 +2275,12 @@ final class CtfeDebugSession
 				return s;
 
 			if (depth < maxLiteralDepth)
+			{
 				if (string s = aggregateLiteralText(e, depth))
 					return s;
+				if (string s = sliceLiteralText(e, depth))
+					return s;
+			}
 
 			if (string s = instanceAddressText(e))
 				return s;
@@ -2179,9 +2309,9 @@ final class CtfeDebugSession
 
 		Type t = ie.type ? ie.type.toBasetype() : null;
 		if (t is Type.tbool)
-			return ie.value ? "true" : "false";
+			return ie.getInteger() ? "true" : "false";
 		if (t && t.isUnsigned())
-			return to!string(cast(ulong) ie.value);
+			return to!string(cast(ulong) ie.getInteger());
 		return null;
 	}
 
@@ -2236,6 +2366,58 @@ final class CtfeDebugSession
 				return result ~ "...";
 		}
 		return result ~ ")";
+	}
+
+	/// The elements a slice covers, written as the array they are: the compiler
+	/// prints a slice as the range it takes from the whole array, `[10, 20,
+	/// 30][1..3]`, which says little about the value itself.  A slice of a string
+	/// literal is written as the string it selects.  Empty text when the bounds or
+	/// the value being sliced are not known, which leaves it to the compiler.
+	static string sliceLiteralText(Expression e, int depth)
+	{
+		SliceExp se = e.isSliceExp();
+		if (se is null || depth >= maxLiteralDepth)
+			return null;
+
+		StringExp ss = se.e1 ? se.e1.isStringExp() : null;
+		if (ss !is null && !ss.hexString && ss.sz <= dchar.sizeof)
+		{
+			long lo, hi;
+			if (!sliceBounds(se, cast(long) ss.len, lo, hi))
+				return null;
+
+			dchar[] chars = new dchar[hi - lo];
+			foreach (size_t i; 0 .. chars.length)
+				chars[i] = ss.getCodeUnit(cast(size_t)(lo + i));
+			// The literal only refers to the buffer, which stays alive while it is written.
+			return compilerText(new StringExp(se.loc, chars, chars.length, dchar.sizeof, ss.postfix));
+		}
+
+		// The elements are only known when the array the slice indexes is a literal;
+		// a slice of a slice points into the array the inner one points into.
+		Expression base = se.e1;
+		while (SliceExp bs = base ? base.isSliceExp() : null)
+			base = bs.e1;
+		auto al = base ? base.isArrayLiteralExp() : null;
+		if (al is null || al.elements is null)
+			return null;
+
+		Expression basis;
+		Expression[] elems = arrayValues(e, basis);
+		string result = "[";
+		foreach (size_t i, Expression ex; elems)
+		{
+			Expression v = ex ? ex : basis;
+			if (i)
+				result ~= ", ";
+			// A character is what the compiler writes for it, not the number the
+			// windows write for the integer it is.
+			Type t = v ? v.type.toBasetype() : null;
+			result ~= t !is null && isSomeChar(t.ty) ? compilerText(v) : valueText(v, depth + 1);
+			if (result.length >= 400)
+				return result ~ "...";
+		}
+		return result ~ "]";
 	}
 
 	/// The address of the function an instance generates, named the way the
@@ -3137,6 +3319,8 @@ final class CtfeDebugSession
 				return evalIntExp(cast(long) se.peekString().length, Type.tint32);
 			if (auto aa = e.isAssocArrayLiteralExp())
 				return evalIntExp(cast(long) (aa.keys ? (*aa.keys).length : 0), Type.tint32);
+			if (e.isSliceExp() !is null)
+				return evalIntExp(arrayLength(e), Type.tint32);
 		}
 
 		if (auto sl = aggregateLiteral(e))
@@ -3174,6 +3358,26 @@ final class CtfeDebugSession
 			}
 			if (al.basis !is null && i >= 0)
 				return al.basis;
+		}
+		else if (auto sl = e.isSliceExp())
+		{
+			Expression basis;
+			Expression[] elems = arrayValues(e, basis);
+			if (elems !is null && i >= 0 && i < cast(long) elems.length)
+			{
+				Expression ex = elems[cast(size_t) i];
+				if (ex !is null || basis !is null)
+					return ex ? ex : basis;
+			}
+
+			// The characters a slice of a string literal covers are not elements the
+			// slice holds out of its own, they are code units of the literal.
+			StringExp ss = sl.e1 ? sl.e1.isStringExp() : null;
+			long lo, hi;
+			if (ss !is null && i >= 0 && sliceBounds(sl, cast(long) ss.len, lo, hi) && lo + i < hi)
+				return evalIntExp(cast(long) ss.getCodeUnit(cast(size_t)(lo + i)),
+					ss.sz == wchar.sizeof ? Type.twchar :
+					ss.sz == dchar.sizeof ? Type.tdchar : Type.tchar);
 		}
 		else if (auto se = e.isStringExp())
 		{
@@ -3343,7 +3547,7 @@ final class CtfeDebugSession
 		uns = false;
 		if (auto ie = e is null ? null : e.isIntegerExp())
 		{
-			value = cast(long) ie.value;
+			value = cast(long) ie.getInteger();
 			Type t = e.type ? e.type.toBasetype() : null;
 			uns = t ? t.isUnsigned() : false;
 			return true;

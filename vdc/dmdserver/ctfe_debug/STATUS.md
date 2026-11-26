@@ -93,7 +93,7 @@ is why the suite once took 3 min.
 
 Demo sources: `ctfe_demo.d`, `ctfe_demo2.d`, `ctfe_pause.d`, `ctfe_err.d`, `ctfe_expr.d`,
 `ctfe_manifest.d`, `ctfe_template.d`, `ctfe_out.d`, `ctfe_inst.d`, `ctfe_nested.d`, `ctfe_defs.d`,
-`ctfe_ret.d`, `ctfe_stepout.d`, `ctfe_values.d`, `ctfe_class.d`, `ctfe_cond.d`, `ctfe_cond2.d`, and the
+`ctfe_ret.d`, `ctfe_stepout.d`, `ctfe_values.d`, `ctfe_class.d`, `ctfe_arr.d`, `ctfe_cond.d`, `ctfe_cond2.d`, and the
 `ctfe_pkg/` package (`package.d` importing `leaf.d`).
 `launch.json` (here) is the Visual Studio launch configuration used for the VS smoke test.
 
@@ -339,6 +339,11 @@ be kept in step with `hdrgen.d` by hand, so it is gone:
   struct, class or union value reads `Box!int(3)`, its members recurse) and `instanceAddressText`
   (`visitSymOff` prints the function, not the instance, so `& fn!int` comes from the adapter; it
   tests `ti.aliasdecl is s` and spells the name with `ti.toChars()`).
+* A third, `sliceLiteralText`, is adapter-side because the compiler prints a slice as the range it
+  takes from the whole array, `[10, 20, 30, 40, 50][1..4]`, which says little about the value.  The
+  elements it covers come from `arrayValues` (the same helper the children come from, without its
+  exception for strings), and a slice of a string literal is written as the string it selects by
+  handing the code units back to `StringExp.toChars()`.
 * The instance a value or type names is spelled from `tdtypes` (as the compiler evaluated them), not
   `tiargs` (as written), so `T!(x-1)` reads as the instance that was built, `T!4`. The Call Stack
   names were spelled that way already, so values and frames now agree.

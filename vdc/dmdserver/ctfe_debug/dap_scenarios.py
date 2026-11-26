@@ -1,7 +1,7 @@
 """DAP scenarios: global constants, pause, errors, hidden locals, conditions,
 expressions, template arguments, instantiations, instance definitions, instance
 values, static conditions, condition arguments, returns, breakpoint order,
-package modules."""
+package modules, array elements."""
 import functools
 import json
 import os
@@ -12,7 +12,7 @@ import time
 print = functools.partial(print, flush=True)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-EXE = r"C:\s\d\visuald\trunk\bin\Debug COFF32\x64\dmdserver.exe"
+EXE = os.environ.get("DMDSERVER") or r"C:\s\d\visuald\trunk\bin\Debug COFF32\x64\dmdserver.exe"
 DMDSRC = r"C:\D\dmd-2.114.0-beta.1\src"
 IMPORTS = [DMDSRC + r"\druntime\src", DMDSRC + r"\phobos"]
 
@@ -1396,6 +1396,132 @@ def scenario_class_fields():
     print("exit:", c2.close())
 
 
+def scenario_array_elements():
+    print("=== arrays expand the elements of the array ===")
+    src = BASE + r"\ctfe_arr.d"
+    ln = find_line(src, "BP_ARR")
+    c = Client(src)
+    c.request("initialize", {"adapterID": "ctfe", "pathFormat": "path"})
+    c.request("launch", {"program": src, "importPaths": IMPORTS})
+    c.request("setBreakpoints", {"source": {"path": src}, "breakpoints": [{"line": ln}]})
+    c.request("configurationDone")
+
+    # the elements of an array are the children of its value, whether the value
+    # holds them out of its own or points into the array a slice was taken from.
+    # The characters of a string are what its value writes out, so a string has no
+    # children, and neither has an array that holds no elements.  The value of a
+    # slice names the elements it covers, not the array it was taken from.
+    want = {
+        "a": ("[10, 20, 30, 40, 50]", "int[]", True),
+        "a.[0]": ("10", "int", False),
+        "a.[4]": ("50", "int", False),
+        "mid": ("[20, 30, 40]", "int[]", True),
+        "mid.[0]": ("20", "int", False),
+        "mid.[1]": ("30", "int", False),
+        "mid.[2]": ("40", "int", False),
+        # a slice of a slice points into the array the first one was taken from
+        "again": ("[30, 40]", "int[]", True),
+        "again.[0]": ("30", "int", False),
+        "again.[1]": ("40", "int", False),
+        "whole.[0]": ("10", "int", False),
+        "whole.[4]": ("50", "int", False),
+        "none": ("[]", "int[]", False),
+        "empty": ("null", "int[]", False),
+        "s": ('"hello"', "string", False),
+        "sub": ('"el"', "string", False),
+        "cs": ('"hello"', "char[]", False),
+        "iis": ('"hello"', "string", False),
+        "iws": ('"hi"w', "wstring", False),
+        "cstat": ("['h', 'e', 'l', 'l', 'o']", "char[5]", False),
+        "chars": ("['e', 'l', 'l']", "char[]", False),
+        # an array of strings is an array, only its elements are strings
+        "words": ('["ab", "cd"]', "string[]", True),
+        "words.[0]": ('"ab"', "string", False),
+        "words.[1]": ('"cd"', "string", False),
+        "stat": ("[7, 8, 9]", "int[3]", True),
+        "stat.[1]": ("8", "int", False),
+        "fromStatic": ("[8, 9]", "int[]", True),
+        "fromStatic.[0]": ("8", "int", False),
+        "fromStatic.[1]": ("9", "int", False),
+        # an element of an array of aggregates is a value of its own again
+        "pts.[1]": ("Point(3, 4)", "Point", True),
+        "pts.[1].x": ("3", "int", False),
+        "pts.[1].y": ("4", "int", False),
+        "nested.[0].[1]": ("2", "int", False),
+        "nested.[1].[0]": ("3", "int", False),
+    }
+
+    ev, msg = c.wait_event(("stopped",) + TERMINAL, 30)
+    assert msg is not None and msg.get("event") == "stopped", msg
+    frames = c.frames()
+    assert frames and "slices" in (frames[0].get("name") or ""), frames
+    tree = local_tree(c, frames[0])
+    print("  %s: %s" % (frames[0].get("name"), sorted(p for p in tree if "." in p)))
+    for path, (v, t, kids) in want.items():
+        assert path in tree, (path, sorted(tree))
+        assert tree[path] == (v, t, kids), (path, tree[path])
+    assert len([p for p in tree if p.startswith("mid.")]) == 3, sorted(tree)
+    assert len([p for p in tree if p.startswith("a.")]) == 5, sorted(tree)
+    c.send("continue", {"threadId": 1})
+    print("terminated:", finish(c))
+    print("exit:", c.close())
+
+    # the watch reads the same tree: an expression that names an array is a variable
+    # like a local is, and gets its elements as children.  Indexing and `length` read
+    # the elements of the slice, not those of the array it was taken from.
+    c2 = Client(src)
+    c2.request("initialize", {"adapterID": "ctfe", "pathFormat": "path"})
+    c2.request("launch", {"program": src, "importPaths": IMPORTS})
+    c2.request("setBreakpoints", {"source": {"path": src}, "breakpoints": [{"line": ln}]})
+    c2.request("configurationDone")
+    ev, _ = c2.wait_event("stopped")
+    frames = c2.frames()
+    assert frames and "slices" in (frames[0].get("name") or ""), frames
+    fid = frames[0]["id"]
+    for expr, (value, children) in (
+            ("mid", ("[20, 30, 40]", ["[0]", "[1]", "[2]"])),
+            ("again", ("[30, 40]", ["[0]", "[1]"])),
+            ("fromStatic", ("[8, 9]", ["[0]", "[1]"])),
+            ("none", ("[]", [])),
+            ("empty", ("null", [])),
+            ("s", ('"hello"', [])),
+            ("sub", ('"el"', [])),
+            ("cs", ('"hello"', [])),
+            ("cstat", ("['h', 'e', 'l', 'l', 'o']", [])),
+            ("chars", ("['e', 'l', 'l']", [])),
+            ("words", ('["ab", "cd"]', ["[0]", "[1]"])),
+            ("words[1]", ('"cd"', []))):
+        r = c2.request("evaluate", {"expression": expr, "frameId": fid, "context": "watch"})
+        body = (r or {}).get("body")
+        assert body and body.get("result") == value, (expr, r)
+        ref = body.get("variablesReference", 0)
+        got = []
+        if ref:
+            vr = c2.request("variables", {"variablesReference": ref})
+            got = [v["name"] for v in (vr or {}).get("body", {}).get("variables", [])]
+        print("  %-14s => %s  %s" % (expr, value, got))
+        assert got == children, (expr, got)
+
+    for expr, value in (("mid.length", "3"),
+                        ("mid[1]", "30"),
+                        ("again[0]", "30"),
+                        ("fromStatic[1]", "9"),
+                        ("sub.length", "2"),
+                        ("sub[0]", "101"),
+                        ("chars[1]", "108"),
+                        ("cstat.length", "5"),
+                        ("words[1]", '"cd"'),
+                        ("nested[0][1]", "2"),
+                        ("pts[1].x", "3")):
+        r = c2.request("evaluate", {"expression": expr, "frameId": fid, "context": "watch"})
+        body = (r or {}).get("body")
+        print("  %-16s => %s" % (expr, body.get("result") if body else
+                                 "error: " + str((r or {}).get("message"))))
+        assert body and body.get("result") == value, (expr, r)
+    print("terminated:", finish(c2))
+    print("exit:", c2.close())
+
+
 def scenario_conditions():
     print("=== breaking on static conditions ===")
     src = BASE + r"\ctfe_cond.d"
@@ -1711,6 +1837,7 @@ def main():
     scenario_instance_defs()
     scenario_instance_values()
     scenario_class_fields()
+    scenario_array_elements()
     scenario_conditions()
     scenario_condition_instances()
     scenario_breakpoint_order()
