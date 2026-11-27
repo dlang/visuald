@@ -89,6 +89,10 @@ namespace dbuild
             this.switchOrderList.Add("CPUArchitecture");
             this.switchOrderList.Add("PerformSyntaxCheckOnly");
 
+            this.switchOrderList.Add("DComputeTargets");
+            this.switchOrderList.Add("DComputeFilePrefix");
+            this.switchOrderList.Add("EmbedDCompute");
+
             this.switchOrderList.Add("BetterC");
             this.switchOrderList.Add("CppStandard");
             this.switchOrderList.Add("DIP25");
@@ -548,6 +552,49 @@ namespace dbuild
                 SetBoolProperty("PerformSyntaxCheckOnly", "Perform Syntax Check Only",
                                 "Performs a syntax check only (-o-)",
                                 "-o-", value);
+            }
+        }
+
+        // DCompute
+        public string[] DComputeTargets
+        {
+            get { return GetStringArray("DComputeTargets"); }
+            set
+            {
+                // LDC expects the targets as a single comma separated list
+                provider.SetProperty("DComputeTargets", "DCompute Targets",
+                                     "Generate code for the DCompute targets. 'cuda-xy0' for CUDA compute capability x.y, 'ocl-xy0' for OpenCL x.y. (-mdcompute-targets=)",
+                                     "-mdcompute-targets=", DToolSwitchType.StringArray, value,
+                                     false, false, ",");
+            }
+        }
+
+        public string DComputeFilePrefix
+        {
+            get { return GetStringProperty("DComputeFilePrefix"); }
+            set
+            {
+                SetFileProperty("DComputeFilePrefix", "Kernel File Prefix",
+                    "Prefix to prepend to the generated kernel files. (-mdcompute-file-prefix=)",
+                    "-mdcompute-file-prefix=", value);
+            }
+        }
+
+        public string EmbedDCompute
+        {
+            get { return GetStringProperty("EmbedDCompute"); }
+            set
+            {
+                string[][] switchMap = new string[3][]
+                {
+                    new string[2] { "Default", "" },
+                    new string[2] { "Yes", "-fembed-dcompute" },
+                    new string[2] { "No", "-fembed-dcompute=false" }
+                };
+
+                SetEnumProperty("EmbedDCompute", "Embed Kernel Code",
+                                "Embed the generated kernel code into the object file. (-fembed-dcompute)",
+                                switchMap, value);
             }
         }
 

@@ -87,7 +87,7 @@ $(P The $(B Locals) window shows the parameters of the selected frame, the
 template arguments of an instantiated template, and the names an instantiated
 declaration defines, such as its manifest constants and aliases. The value of a
 $(D return) statement is available as $(D $returnValue). Struct and class values
-can be expanded to show their fields.)
+can be expanded to show their fields, dynamic arrays to show their elements.)
 
 $(P The values are read-only. The compiler has already computed them, and
 changing one would not change what the compiler does next.)
@@ -121,6 +121,9 @@ $(D pragma(msg)), and output of the $(D __ctfeWrite) intrinsic.)
 $(H2 Known limitations)
 
 $(UL
+	$(LI The used semantic server engine is always the most recent one that comes
+	   with Visual D, even if you have configured a different version in the DMD/LDC
+	   compiler settings.
 	$(LI Values cannot be changed, and statements cannot be moved or skipped.)
 	$(LI There are no exception breakpoints, no $(B Set Next Statement), and no
 		way to attach to or restart a session.)

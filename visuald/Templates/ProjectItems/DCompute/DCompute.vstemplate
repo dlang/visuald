@@ -1,0 +1,22 @@
+<VSTemplate Version="3.0.0" Type="Project" xmlns="http://schemas.microsoft.com/developer/vstemplate/2005">
+  <TemplateData>
+    <Name>DCompute application</Name>
+    <Description>A console application with GPU compute kernels. The device code is compiled by LDC's -mdcompute-targets option, the host code uses the dcompute package.</Description>
+    <Icon>dconsole.ico</Icon>
+    <ProjectType>D</ProjectType>
+    <SortOrder>60</SortOrder>
+    <NumberOfParentCategoriesToRollUp>1</NumberOfParentCategoriesToRollUp>
+    <CreateNewFolder>true</CreateNewFolder>
+    <DefaultName>ConsoleApplication</DefaultName>
+    <ProvideDefaultName>true</ProvideDefaultName>
+    <LanguageTag>D</LanguageTag>
+    <PlatformTag>Windows</PlatformTag>
+    <PlatformTag>Visual D</PlatformTag>
+  </TemplateData>
+  <TemplateContent>
+    <Project File="DComputeApp.vcxproj" TargetFileName="$safeprojectname$.vcxproj" ReplaceParameters="true">
+      <ProjectItem ReplaceParameters="true" OpenInEditor="true">main.d</ProjectItem>
+      <ProjectItem ReplaceParameters="true">kernels.d</ProjectItem>
+    </Project>
+  </TemplateContent>
+</VSTemplate>

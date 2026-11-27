@@ -77,6 +77,7 @@
       <AllInst>false</AllInst>
       <BetterC>false</BetterC>
       <CppStandard>default</CppStandard>
+      <EmbedDCompute>Default</EmbedDCompute>
       <DIP25>false</DIP25>
       <DIP1000>false</DIP1000>
       <DIP1008>false</DIP1008>
@@ -139,4 +140,6 @@
 exit 1</CodeGeneration>
     </DCompile>
   </ItemDefinitionGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)dub.props" Condition="Exists('$(MSBuildThisFileDirectory)dub.props')" />
 </Project>

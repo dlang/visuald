@@ -234,6 +234,10 @@
 			%(DCompile.BoundsCheck)
 			%(DCompile.PerformSyntaxCheckOnly)
 
+			%(DCompile.DComputeTargets)
+			%(DCompile.DComputeFilePrefix)
+			%(DCompile.EmbedDCompute)
+
 			%(DCompile.BetterC)
 			%(DCompile._CppStandard)
 			%(DCompile.DIP25)
@@ -468,7 +472,11 @@
               DebugMixin="%(DCompile.DebugMixin)"
               BoundsCheck="%(DCompile.BoundsCheck)"
               PerformSyntaxCheckOnly="%(DCompile.PerformSyntaxCheckOnly)"
-              
+
+              DComputeTargets="%(DCompile.DComputeTargets)"
+              DComputeFilePrefix="%(DCompile.DComputeFilePrefix)"
+              EmbedDCompute="%(DCompile.EmbedDCompute)"
+
               BetterC="%(DCompile.BetterC)"
               CppStandard="%(DCompile._CppStandard)"
               DIP25="%(DCompile.DIP25)"
@@ -630,4 +638,6 @@
           DependsOnTargets="$(BeforeLinkTargets);$(ComputeLinkInputsTargets);ComputeManifestInputsTargets;ManifestResourceCompile;PrepareResourceNames;MakeDirsForLink;DoLinkOutputFilesMatch;PreLinkEvent;$(PatchLinkInputTargets);Link;Versioned_ComputeLinkImportLibraryOutputsForClean;$(AfterLinkTargets)"
           Condition="'$(LinkCompiled)' == 'true'">
   </Target>
+
+  <Import Project="$(MSBuildThisFileDirectory)dub.targets" Condition="Exists('$(MSBuildThisFileDirectory)dub.targets')" />
 </Project>

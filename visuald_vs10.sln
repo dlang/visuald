@@ -77,6 +77,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "doc", "doc", "{36148913-8F4
 		doc\CompileCommands.dd = doc\CompileCommands.dd
 		doc\Coverage.dd = doc\Coverage.dd
 		doc\CppConversion.dd = doc\CppConversion.dd
+		doc\CtfeDebugging.dd = doc\CtfeDebugging.dd
 		doc\Debugging.dd = doc\Debugging.dd
 		doc\dlang.org.ddoc = doc\dlang.org.ddoc
 		doc\DustMite.dd = doc\DustMite.dd
@@ -207,6 +208,14 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "VCProject", "VCProject", "{
 		visuald\Templates\ProjectItems\VCProject\VCProject.vstemplate = visuald\Templates\ProjectItems\VCProject\VCProject.vstemplate
 		visuald\Templates\ProjectItems\VCProject\WindowsApp.vcxproj = visuald\Templates\ProjectItems\VCProject\WindowsApp.vcxproj
 		visuald\Templates\ProjectItems\VCProject\WindowsApp.vcxproj.filters = visuald\Templates\ProjectItems\VCProject\WindowsApp.vcxproj.filters
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "DCompute", "DCompute", "{2A668AEB-3CD2-425C-99BC-BDBCE1E11130}"
+	ProjectSection(SolutionItems) = preProject
+		visuald\Templates\ProjectItems\DCompute\DCompute.vstemplate = visuald\Templates\ProjectItems\DCompute\DCompute.vstemplate
+		visuald\Templates\ProjectItems\DCompute\DComputeApp.vcxproj = visuald\Templates\ProjectItems\DCompute\DComputeApp.vcxproj
+		visuald\Templates\ProjectItems\DCompute\kernels.d = visuald\Templates\ProjectItems\DCompute\kernels.d
+		visuald\Templates\ProjectItems\DCompute\main.d = visuald\Templates\ProjectItems\DCompute\main.d
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Wizards", "Wizards", "{244B9B41-B45F-4617-847C-06AF16B81587}"
@@ -708,6 +717,7 @@ Global
 		{44DD3FFB-474A-4291-A854-B880166DE1E8} = {48291A62-1094-4BEC-9B13-8FD8E8358022}
 		{3624E57E-5E42-499F-A5F4-A709A1F39679} = {48291A62-1094-4BEC-9B13-8FD8E8358022}
 		{B21F226C-EED0-4FE1-ACD7-4C8ADE029690} = {C7F6CF4C-DB41-492C-9AD2-AA1001A389B0}
+		{2A668AEB-3CD2-425C-99BC-BDBCE1E11130} = {C7F6CF4C-DB41-492C-9AD2-AA1001A389B0}
 		{244B9B41-B45F-4617-847C-06AF16B81587} = {AC054091-8D8F-4393-B3C5-AB67980B80EE}
 		{9D445645-F988-4712-B7DA-EE20993217CF} = {48291A62-1094-4BEC-9B13-8FD8E8358022}
 		{B12B215A-1E8C-49A7-8506-638D5F77B8CD} = {48291A62-1094-4BEC-9B13-8FD8E8358022}

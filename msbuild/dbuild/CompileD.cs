@@ -67,6 +67,9 @@ namespace dbuild
 		public string CPUArchitecture { get { return opts.CPUArchitecture; } set { opts.CPUArchitecture = value; } }
 		public string BoundsCheck { get { return opts.BoundsCheck; } set { opts.BoundsCheck = value; } }
 		public bool PerformSyntaxCheckOnly { get { return opts.PerformSyntaxCheckOnly; } set { opts.PerformSyntaxCheckOnly = value; } }
+		public string[] DComputeTargets { get { return opts.DComputeTargets; } set { opts.DComputeTargets = value; } }
+		public string DComputeFilePrefix { get { return opts.DComputeFilePrefix; } set { opts.DComputeFilePrefix = value; } }
+		public string EmbedDCompute { get { return opts.EmbedDCompute; } set { opts.EmbedDCompute = value; } }
 		public bool DIP25 { get { return opts.DIP25; } set { opts.DIP25 = value; } }
 		public bool DIP1000 { get { return opts.DIP1000; } set { opts.DIP1000 = value; } }
 		public bool DIP1008 { get { return opts.DIP1008; } set { opts.DIP1008 = value; } }
