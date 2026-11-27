@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- dub package manager integration for vcxproj projects.
+
+       Dependencies are declared in the dub manifest ("dub.json" or "dub.sdl") that sits next to the
+       project file, the same way NuGet dependencies sit in a package reference file. "dub describe"
+       resolves them (downloading missing packages into the dub package cache) and writes the resolved
+       versions to "dub.selections.json", the lock file that should be checked into source control.
+
+       Set DubEnabled to false in the project to switch the integration off. -->
+
+  <PropertyGroup Condition="'$(DubEnabled)' == ''">
+    <DubEnabled>true</DubEnabled>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(DubEnabled)' == 'true'">
+    <!-- the dependency manifest, dub.json by default -->
+    <DubManifest Condition="'$(DubManifest)' == '' And Exists('$(MSBuildProjectDirectory)\dub.json')">$(MSBuildProjectDirectory)\dub.json</DubManifest>
+    <DubManifest Condition="'$(DubManifest)' == '' And Exists('$(MSBuildProjectDirectory)\dub.sdl')">$(MSBuildProjectDirectory)\dub.sdl</DubManifest>
+    <DubRoot Condition="'$(DubRoot)' == '' And '$(DubManifest)' != ''">$([System.IO.Path]::GetDirectoryName('$(DubManifest)'))</DubRoot>
+    <DubSelectionsFile Condition="'$(DubSelectionsFile)' == '' And '$(DubRoot)' != ''">$(DubRoot)\dub.selections.json</DubSelectionsFile>
+
+    <!-- the dub executable and the compiler name passed to it are resolved in dub.targets,
+         once the project has selected the D compiler -->
+
+    <DubArch Condition="'$(DubArch)' == '' And '$(Platform)' == 'Win32'">x86</DubArch>
+    <DubArch Condition="'$(DubArch)' == '' And ('$(Platform)' == 'x64' Or '$(Platform)' == 'X64')">x86_64</DubArch>
+    <DubArch Condition="'$(DubArch)' == '' And '$(Platform)' == 'ARM64'">aarch64</DubArch>
+
+    <!-- dub packages are compiled from source into the object files of the project (-i),
+         prebuilt libraries from the package cache are not linked by default -->
+    <DubImplicitImports Condition="'$(DubImplicitImports)' == ''">true</DubImplicitImports>
+    <DubLinkPrebuiltLibs Condition="'$(DubLinkPrebuiltLibs)' == ''">false</DubLinkPrebuiltLibs>
+    <DubRestoreOnBuild Condition="'$(DubRestoreOnBuild)' == ''">true</DubRestoreOnBuild>
+
+    <DubPackageCache Condition="'$(DubPackageCache)' == '' And '$(LOCALAPPDATA)' != ''">$(LOCALAPPDATA)\dub\packages</DubPackageCache>
+    <DubPackageCache Condition="'$(DubPackageCache)' == ''">$([System.Environment]::GetFolderPath(SpecialFolder.LocalApplicationData))\dub\packages</DubPackageCache>
+  </PropertyGroup>
+</Project>

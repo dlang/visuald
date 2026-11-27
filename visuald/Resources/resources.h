@@ -77,3 +77,5 @@
 
 #define CmdConvertVcxproj     0x129
 #define CmdConvertAllVcxproj  0x12A
+
+#define CmdDubPackages        0x12C

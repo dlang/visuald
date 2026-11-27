@@ -51,6 +51,7 @@ import visuald.intellisense;
 import visuald.searchsymbol;
 import visuald.tokenreplacedialog;
 import visuald.cppwizard;
+import visuald.dubwindow;
 import visuald.profiler;
 import visuald.library;
 import visuald.pkgutil;
@@ -116,6 +117,7 @@ const GUID    g_tokenReplaceWinCLSID     = uuid("002a2de9-8bb6-484d-9808-7e4ad40
 const GUID    g_outputPaneCLSID          = uuid("002a2de9-8bb6-484d-9809-7e4ad4084715");
 const GUID    g_CppWizardWinCLSID        = uuid("002a2de9-8bb6-484d-980a-7e4ad4084715");
 const GUID    g_DisasmWinCLSID           = uuid("002a2de9-8bb6-484d-9830-7e4ad4084715");
+const GUID    g_dubWinCLSID              = uuid("002a2de9-8bb6-484d-9831-7e4ad4084715");
 
 const GUID    g_omLibraryManagerCLSID    = uuid("002a2de9-8bb6-484d-980b-7e4ad4084715");
 const GUID    g_omLibraryCLSID           = uuid("002a2de9-8bb6-484d-980c-7e4ad4084715");
@@ -655,6 +657,11 @@ version(none)
 					prgCmds[i].cmdf = OLECMDF_SUPPORTED;
 					prgCmds[i].cmdf |= solutionHasVisualDProjects() ? OLECMDF_ENABLED : OLECMDF_INVISIBLE;
 					break;
+				case CmdDubPackages:
+					// the dub package window is only offered when a project uses dub
+					prgCmds[i].cmdf = OLECMDF_SUPPORTED;
+					prgCmds[i].cmdf |= solutionHasDubManifest() ? OLECMDF_ENABLED : OLECMDF_INVISIBLE;
+					break;
 				default:
 					prgCmds[i].cmdf = OLECMDF_SUPPORTED;
 					break;
@@ -758,6 +765,11 @@ version(none)
 		if(nCmdID == CmdConvertAllVcxproj)
 		{
 			return OnCmdConvertAllVcxproj();
+		}
+		if(nCmdID == CmdDubPackages)
+		{
+			showDubWindow();
+			return S_OK;
 		}
 		return OLECMDERR_E_NOTSUPPORTED;
 	}

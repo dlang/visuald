@@ -92,6 +92,7 @@
     <DCompile Include="dimagelist.d" />
     <DCompile Include="dllmain.d" />
     <DCompile Include="dpackage.d" />
+    <DCompile Include="dubwindow.d" />
     <DCompile Include="fileutil.d" />
     <DCompile Include="getmsobj.d" />
     <DCompile Include="help.d" />
@@ -202,5 +203,6 @@
       <Filter>Resources</Filter>
     </None>
     <None Include="visuald.def" />
+    <None Include="Templates\ProjectItems\DCompute\dub.json" />
   </ItemGroup>
 </Project>

@@ -568,6 +568,7 @@
     <DCompile Include="dimagelist.d" />
     <DCompile Include="dllmain.d" />
     <DCompile Include="dpackage.d" />
+    <DCompile Include="dubwindow.d" />
     <DCompile Include="fileutil.d" />
     <DCompile Include="getmsobj.d" />
     <DCompile Include="help.d" />
@@ -647,6 +648,7 @@ echo It is part of the VS2010-VS2017 SDK and is needed to compile %(Identity)
     <None Include="Resources\SearchSymbol.ico" />
     <None Include="Resources\settrace.ico" />
     <None Include="Resources\WholeWord.ico" />
+    <None Include="Templates\ProjectItems\DCompute\dub.json" />
     <None Include="visuald.def">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='TestDebug|Win32'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='TestDebug|x64'">true</ExcludedFromBuild>

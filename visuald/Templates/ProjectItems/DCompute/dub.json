@@ -1,0 +1,8 @@
+{
+    "name": "dcomputeapp",
+    "targetType": "library",
+    "sourcePaths": ["."],
+    "dependencies": {
+        "dcompute": "~>0.1.1"
+    }
+}

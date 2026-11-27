@@ -352,6 +352,19 @@
         </Strings>
       </Button>
 
+      <Button guid="g_commandSetCLSID" id="CmdDubPackages" priority="0x0110" type="Button">
+        <Icon guid="guidImageList" id="bmpidPackage"/>
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <Strings>
+          <ButtonText>Manage Dub Packages</ButtonText>
+          <MenuText>Dub Packages...</MenuText>
+          <ToolTipText>Show package dependencies of the selected project</ToolTipText>
+          <CanonicalName>DubPackages</CanonicalName>
+          <LocCanonicalName>DubPackages</LocCanonicalName>
+        </Strings>
+      </Button>
+
       <Button guid="g_commandSetCLSID" id="CmdConvertVcxproj" priority="0x0100" type="Button">
         <Icon guid="guidImageList" id="bmpidPackage"/>
         <CommandFlag>DynamicVisibility</CommandFlag>
@@ -437,6 +450,16 @@
     <!-- CmdDubRefresh -->
     <CommandPlacement guid="g_commandSetCLSID" id="CmdDubRefresh" priority="0x0300">
       <Parent guid="guidSHLMainMenu" id="IDG_VS_CTXT_PROJECT_BUILDDEPENDENCIES"/>
+    </CommandPlacement>
+
+    <!-- CmdDubPackages -->
+    <CommandPlacement guid="g_commandSetCLSID" id="CmdDubPackages" priority="0x0310">
+      <Parent guid="guidSHLMainMenu" id="IDG_VS_CTXT_PROJECT_BUILDDEPENDENCIES"/>
+    </CommandPlacement>
+
+    <!-- CmdDubPackages: D menu -->
+    <CommandPlacement guid="g_commandSetCLSID" id="CmdDubPackages" priority="0xF200">
+      <Parent guid="g_commandSetCLSID" id="IDG_VD_BUILD"/>
     </CommandPlacement>
 
     <!-- CmdConvertVcxproj -->

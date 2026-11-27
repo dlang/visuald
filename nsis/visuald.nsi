@@ -399,6 +399,8 @@ Section "Visual Studio package" SecPackage
   ${File} ..\msbuild\ dcompile.targets
   ${File} ..\msbuild\ dcompile.props
   ${File} ..\msbuild\ dcompile_defaults.props
+  ${File} ..\msbuild\ dub.props
+  ${File} ..\msbuild\ dub.targets
   ${File} ..\msbuild\ dmd.xml
   ${File} ..\msbuild\ ldc.xml
   ${File} ..\msbuild\ general_d.snippet

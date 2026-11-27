@@ -17,6 +17,7 @@
     <Project File="DComputeApp.vcxproj" TargetFileName="$safeprojectname$.vcxproj" ReplaceParameters="true">
       <ProjectItem ReplaceParameters="true" OpenInEditor="true">main.d</ProjectItem>
       <ProjectItem ReplaceParameters="true">kernels.d</ProjectItem>
+      <ProjectItem ReplaceParameters="false">dub.json</ProjectItem>
     </Project>
   </TemplateContent>
 </VSTemplate>

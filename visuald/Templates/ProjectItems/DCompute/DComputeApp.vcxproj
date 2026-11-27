@@ -63,28 +63,10 @@
   </PropertyGroup>
 
   <!-- DUB packages
-       A .vcxproj is not built by DUB, so the sources of the packages this
-       project uses are taken from DUB's local package cache.
-       Fetch them once before the first build; the "-r" option also fetches
-       the dependencies of the package:
-
-           dub fetch -r dcompute
-
-       Override the DubPackageCache property to look somewhere else. -->
-  <PropertyGroup>
-    <DubPackageCache Condition="'$(DubPackageCache)' == ''">$(LOCALAPPDATA)\dub\packages</DubPackageCache>
-  </PropertyGroup>
-  <ItemGroup>
-    <DubPackage Include="$(DubPackageCache)\dcompute\*\dcompute\dub.json" />
-    <DubPackage Include="$(DubPackageCache)\derelict-cuda\*\derelict-cuda\dub.json" />
-    <DubPackage Include="$(DubPackageCache)\derelict-util\*\derelict-util\dub.json" />
-    <DubPackage Include="$(DubPackageCache)\taggedalgebraic\*\taggedalgebraic\dub.json" />
-    <!-- derelict-cl is only needed for the OpenCL driver -->
-    <DubPackage Include="$(DubPackageCache)\derelict-cl\*\derelict-cl\dub.json" />
-  </ItemGroup>
-  <PropertyGroup>
-    <DubImportPaths>@(DubPackage->'%(RootDir)%(Directory)source')</DubImportPaths>
-  </PropertyGroup>
+       The dependencies of this project are listed in dub.json. Visual D resolves
+       them with "dub describe" before the first compile, downloads missing packages
+       into the dub package cache, and passes their import paths and version
+       identifiers to the compiler. "dub upgrade" updates dub.selections.json. -->
 
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
@@ -97,12 +79,9 @@
     </ClCompile>
     <DCompile>
       <CRuntimeLibrary>MultiThreadedDebug</CRuntimeLibrary>
-      <ImportPaths>$(DubImportPaths)</ImportPaths>
       <!-- the GPU code is generated for these targets, see the DCompute page of the
            DCompile property pages -->
       <DComputeTargets>cuda-750;ocl-210</DComputeTargets>
-      <!-- "-i" also compiles the imported package modules -->
-      <AdditionalOptions>-i</AdditionalOptions>
     </DCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -124,9 +103,7 @@
       <DebugCode>Release</DebugCode>
       <Optimizer>true</Optimizer>
       <Inliner>true</Inliner>
-      <ImportPaths>$(DubImportPaths)</ImportPaths>
       <DComputeTargets>cuda-750;ocl-210</DComputeTargets>
-      <AdditionalOptions>-i</AdditionalOptions>
     </DCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -138,6 +115,7 @@
   <ItemGroup>
     <DCompile Include="main.d" />
     <DCompile Include="kernels.d" />
+    <None Include="dub.json" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

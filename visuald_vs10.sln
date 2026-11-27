@@ -214,6 +214,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "DCompute", "DCompute", "{2A
 	ProjectSection(SolutionItems) = preProject
 		visuald\Templates\ProjectItems\DCompute\DCompute.vstemplate = visuald\Templates\ProjectItems\DCompute\DCompute.vstemplate
 		visuald\Templates\ProjectItems\DCompute\DComputeApp.vcxproj = visuald\Templates\ProjectItems\DCompute\DComputeApp.vcxproj
+		visuald\Templates\ProjectItems\DCompute\dub.json = visuald\Templates\ProjectItems\DCompute\dub.json
 		visuald\Templates\ProjectItems\DCompute\kernels.d = visuald\Templates\ProjectItems\DCompute\kernels.d
 		visuald\Templates\ProjectItems\DCompute\main.d = visuald\Templates\ProjectItems\DCompute\main.d
 	EndProjectSection
