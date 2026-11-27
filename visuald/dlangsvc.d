@@ -657,7 +657,6 @@ class LanguageService : DisposingComObject,
 			int asmline = src.getLineInDisasm(line);
 			if (asmline >= 0)
 				updateDisasmLine(asmline);
-			return true; // the disassembly is shown in its own window, not in the Code Definition Window
 		}
 
 		int startIdx, endIdx;

@@ -13,7 +13,7 @@ import sdk.win32.ocidl;
 import sdk.win32.basetsd;
 
 import sdk.vsi.vsshell;
-import sdk.vsi.textmgr;
+import sdk.vsi.textmgr2;
 import sdk.vsi.stdidcmd;
 import sdk.vsi.vsshlids;
 
@@ -56,11 +56,9 @@ class DisasmPane : DisposingComObject, IVsWindowPane
 {
 	IServiceProvider mSite;
 
-	Window mParentWindow;   // the window the shell gives to the pane
-	Window mPaneWindow;     // our child window that the editor is parented to
-
 	IVsTextLines mBuffer;
 	IVsTextView mView;
+	IVsTextLineMarker mMarker;
 	bool mBufferRegistered;
 	HWND mViewHwnd;        // the window the text manager created for the view
 
@@ -94,9 +92,11 @@ class DisasmPane : DisposingComObject, IVsWindowPane
 		int len = 0;
 		if(FAILED(mBuffer.GetLengthOfLine(line, &len)))
 			return;
-		if(FAILED(mView.SetSelection(line, 0, line, len)))
-			return;
-		TextSpan span = { iStartLine: line, iStartIndex: 0, iEndLine: line, iEndIndex: len };
+		if (mMarker)
+			mMarker.ResetSpan(line, 0, line, len);
+		else
+			mBuffer.CreateLineMarker(MARKER_LIST_LOCATION, line, 0, line, len, null, &mMarker);
+		TextSpan span = { iStartLine: line, iStartIndex: 0, iEndLine: line, iEndIndex: 1 };
 		mView.EnsureSpanVisible(span);
 	}
 
@@ -223,15 +223,15 @@ class DisasmPane : DisposingComObject, IVsWindowPane
 
 		switch(vk)
 		{
-		case VK_LEFT: return ctrl ? (shift ? ECMD_WORDPREV_EXT : ECMD_WORDPREV) : (shift ? ECMD_LEFT_EXT : ECMD_LEFT);
+		case VK_LEFT:  return ctrl ? (shift ? ECMD_WORDPREV_EXT : ECMD_WORDPREV) : (shift ? ECMD_LEFT_EXT : ECMD_LEFT);
 		case VK_RIGHT: return ctrl ? (shift ? ECMD_WORDNEXT_EXT : ECMD_WORDNEXT) : (shift ? ECMD_RIGHT_EXT : ECMD_RIGHT);
-		case VK_UP: return ctrl ? ECMD_SCROLLUP : (shift ? ECMD_UP_EXT : ECMD_UP);
-		case VK_DOWN: return ctrl ? ECMD_SCROLLDN : (shift ? ECMD_DOWN_EXT : ECMD_DOWN);
-		case VK_HOME: return ctrl ? (shift ? ECMD_HOME_EXT : ECMD_HOME) : (shift ? ECMD_BOL_EXT : ECMD_BOL);
-		case VK_END: return ctrl ? (shift ? ECMD_END_EXT : ECMD_END) : (shift ? ECMD_EOL_EXT : ECMD_EOL);
+		case VK_UP:    return ctrl ? ECMD_SCROLLUP : (shift ? ECMD_UP_EXT : ECMD_UP);
+		case VK_DOWN:  return ctrl ? ECMD_SCROLLDN : (shift ? ECMD_DOWN_EXT : ECMD_DOWN);
+		case VK_HOME:  return ctrl ? (shift ? ECMD_HOME_EXT : ECMD_HOME) : (shift ? ECMD_BOL_EXT : ECMD_BOL);
+		case VK_END:   return ctrl ? (shift ? ECMD_END_EXT : ECMD_END) : (shift ? ECMD_EOL_EXT : ECMD_EOL);
 		case VK_PRIOR: return ctrl ? (shift ? ECMD_TOPLINE_EXT : ECMD_TOPLINE) : (shift ? ECMD_PAGEUP_EXT : ECMD_PAGEUP);
-		case VK_NEXT: return ctrl ? (shift ? ECMD_BOTTOMLINE_EXT : ECMD_BOTTOMLINE) : (shift ? ECMD_PAGEDN_EXT : ECMD_PAGEDN);
-		case VK_F3: return shift ? ECMD_FINDPREV : ECMD_FINDNEXT;
+		case VK_NEXT:  return ctrl ? (shift ? ECMD_BOTTOMLINE_EXT : ECMD_BOTTOMLINE) : (shift ? ECMD_PAGEDN_EXT : ECMD_PAGEDN);
+		case VK_F3:    return shift ? ECMD_FINDPREV : ECMD_FINDNEXT;
 		default: break;
 		}
 
@@ -275,6 +275,8 @@ class DisasmPane : DisposingComObject, IVsWindowPane
 
 		if(FAILED(hr))
 			logCall("disasm: ReplaceLines %08x to %d,%d len %d", hr, lastLine, lastCol, len);
+
+		mMarker = release(mMarker); // lost by text removal?
 	}
 
 	// Unregister the view with the text manager and let go of both objects, so that a
@@ -305,6 +307,7 @@ class DisasmPane : DisposingComObject, IVsWindowPane
 				textmgr.UnregisterBuffer(mBuffer);
 			}
 		}
+		mMarker = release(mMarker);
 		mBuffer = release(mBuffer);
 		mViewHwnd = null;
 	}
@@ -326,7 +329,6 @@ class DisasmPane : DisposingComObject, IVsWindowPane
 		if(sDisasmPane is this)
 			sDisasmPane = null;
 		releaseEditor();
-		disposeWindows();
 		mSite = release(mSite);
 	}
 
@@ -372,29 +374,10 @@ class DisasmPane : DisposingComObject, IVsWindowPane
 	{
 		mixin(LogCallMix2);
 
-		// The shell sizes the window it gives to the pane, but it does not report later
-		// size changes to the pane, and the editor view does not follow the size of its
-		// parent window, so own a child window that both of them can be tracked in.
-		mParentWindow = new Window(hwndParent);
-		mParentWindow.watchSize(&DisasmPane._OnParentResize);
+		HRESULT hr = createEditor(hwndParent);
+		*hwnd = mViewHwnd;
 
-		mPaneWindow = new Window(mParentWindow);
-		mPaneWindow.setRect(x, y, cx, cy);
-
-		// The shell recreates the pane window each time the tool window is shown again,
-		// and the editor of the previous one is gone with it.
-		releaseEditor();
-
-		// A pane window that reports failure leaves the tool window unusable for the
-		// rest of the session, so never fail here, and let the shell finish the window.
-		createEditor(mPaneWindow.hwnd);
-
-		// The shell focuses the window reported here when the tool window is activated,
-		// so report the editor itself rather than the window holding it.
-		*hwnd = mViewHwnd ? mViewHwnd : mPaneWindow.hwnd;
-
-		_CheckSize();
-		return S_OK;
+		return hr;
 	}
 	HRESULT GetDefaultSize(/+[out]+/ SIZE *psize)
 	{
@@ -407,52 +390,7 @@ class DisasmPane : DisposingComObject, IVsWindowPane
 	{
 		mixin(LogCallMix2);
 		releaseEditor();
-		disposeWindows();
 		return S_OK;
-	}
-
-	void disposeWindows()
-	{
-		if(mPaneWindow)
-		{
-			mPaneWindow.Dispose();
-			mPaneWindow = null;
-		}
-		if(mParentWindow)
-		{
-			mParentWindow.Dispose();
-			mParentWindow = null;
-		}
-	}
-
-	// Keep the pane window and the editor the size of the window the shell gave us.
-	void _CheckSize()
-	{
-		if(!mParentWindow || !mPaneWindow)
-			return;
-
-		RECT r;
-		if(!mParentWindow.GetClientRect(&r))
-			return;
-		int cw = r.right - r.left;
-		int ch = r.bottom - r.top;
-		mPaneWindow.setRect(0, 0, cw, ch);
-
-		// The text manager creates the windows of the view below the parent it is given,
-		// but does not resize them when that window changes.
-		for(HWND child = GetWindow(mPaneWindow.hwnd, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
-		{
-			ShowWindow(child, SW_SHOW);
-			MoveWindow(child, 0, 0, cw, ch, true);
-		}
-	}
-
-	// Called for each size change of the window the shell gave the pane, through a
-	// subclass procedure, so that the editor is resized while the tool window is
-	// dragged rather than only when the shell gets round to polling the pane.
-	extern(D) void _OnParentResize()
-	{
-		_CheckSize();
 	}
 }
 
@@ -526,7 +464,7 @@ bool showDisasmFile(string filename, int line = -1)
 	auto text = readDisasmText(filename);
 	if(text.length == 0)
 		return false;
-	return showDisasmWindow(text, line - 1);
+	return showDisasmWindow(text, line);
 }
 
 // Move the selection in an already open window to "line" (1-based), without showing the window
@@ -534,7 +472,7 @@ bool updateDisasmLine(int line)
 {
 	if(sDisasmPane is null)
 		return false;
-	sDisasmPane.showLine(line - 1);
+	sDisasmPane.showLine(line);
 	return true;
 }
 
