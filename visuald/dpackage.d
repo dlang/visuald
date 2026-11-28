@@ -658,9 +658,24 @@ version(none)
 					prgCmds[i].cmdf |= solutionHasVisualDProjects() ? OLECMDF_ENABLED : OLECMDF_INVISIBLE;
 					break;
 				case CmdDubPackages:
-					// the dub package window is only offered when a project uses dub
+					// the dub package window is only offered for a project that uses dub,
+					// or, when no project is selected, when the solution has such a project
 					prgCmds[i].cmdf = OLECMDF_SUPPORTED;
-					prgCmds[i].cmdf |= solutionHasDubManifest() ? OLECMDF_ENABLED : OLECMDF_INVISIBLE;
+					prgCmds[i].cmdf |= dubManifestInSelection() ? OLECMDF_ENABLED : OLECMDF_INVISIBLE;
+					break;
+				case CmdNewPackage:
+				case CmdNewFilter:
+				case CmdConvertVcxproj:
+					// these are implemented by the Visual D project hierarchy, which the shell
+					// does not query for projects of other types, so they are declined there
+					prgCmds[i].cmdf = OLECMDF_SUPPORTED;
+					prgCmds[i].cmdf |= selectionIsVisualDProject() ? OLECMDF_ENABLED : OLECMDF_INVISIBLE;
+					break;
+				case CmdDubUpgrade:
+				case CmdDubRefresh:
+					// likewise, but only for the Visual D projects that use dub
+					prgCmds[i].cmdf = OLECMDF_SUPPORTED;
+					prgCmds[i].cmdf |= selectionUsesDub() ? OLECMDF_ENABLED : OLECMDF_INVISIBLE;
 					break;
 				default:
 					prgCmds[i].cmdf = OLECMDF_SUPPORTED;

@@ -185,8 +185,8 @@ class CppWizardPane : DisposingComObject, IVsWindowPane
 	HRESULT GetDefaultSize(/+[out]+/ SIZE *psize)
 	{
 		mixin(LogCallMix2);
-		psize.cx = scaleSystemPixels(310);
-		psize.cy = scaleSystemPixels(210);
+		psize.cx = scaleSystemPixels(520);
+		psize.cy = scaleSystemPixels(380);
 		return S_OK;
 	}
 	HRESULT ClosePane()
@@ -460,6 +460,8 @@ private:
 		_wndSave        = new Button(_wndBack, "&Save", IDC_WIZ_SAVE);
 		_wndConvert     = new Button(_wndBack, "&Convert", IDC_WIZ_CONVERT);
 
+		_createTips();
+
 		_wndBack.applyTheme();
 
 		_OptionsToDialog();
@@ -469,6 +471,39 @@ private:
 		_layoutViews(r.right - r.left, r.bottom - r.top);
 		// _InitializeToolbar();
 		return S_OK;
+	}
+
+	// The hints shown while the mouse rests on one of the controls
+	void _createTips()
+	{
+		_wndInputType.setTip("What to convert.  Input files converts the files listed below and writes the result to " ~
+			"the output directory, the other two replace the text in the editor.");
+		_wndFilesText.setTip("Filename patterns to convert.  Prefix a pattern with '+' to recurse into subdirectories, " ~
+			"or with '-' to exclude the files it matches again.");
+		_wndCodeHdrText.setTip("The header to write into each output file.  MODULENAME is replaced by the module name of " ~
+			"the generated file, and a module statement is prepended if the header does not contain one.");
+		_wndKeywordPrefixText.setTip("The text to put in front of identifiers that are keywords in D but not in C++.");
+		_wndPackagePrefixText.setTip("The package identifier to put in front of the module names of the output files.");
+		_wndOutputDirText.setTip("The directory to write the converted files to.");
+		_wndInputDirText.setTip("The directory that the file specifications below are relative to.");
+		_wndReplacePreText.setTip("Rules applied after the preprocessor has run, before the text is parsed.  Each one has " ~
+			"the form [filename-pattern::] search-pattern => replacement, following the Token Search and Replace " ~
+			"window.  A trailing backslash splices a rule across two lines.");
+		_wndReplacePostText.setTip("Rules applied to the converted code, after the reorganization of the syntax tree.");
+		_wndWriteIntermediate.setTip("Writes the text of each conversion step to the subdirectories pass1 and pass2 of the " ~
+			"output directory, to show where a conversion goes wrong.");
+		_wndVersionsText.setTip("Preprocessor conditionals are translated to static if conditions, except for the " ~
+			"identifiers listed here, which become version conditions.");
+		_wndExpansionsText.setTip("Only the preprocessor identifiers listed here are expanded, all other directives are " ~
+			"translated to D code.  Without an assignment, the first definition in the input is used.  Expanding a " ~
+			"conditional keeps only the code path it selects.");
+		_wndValueTypesText.setTip("Names of types with value semantics.  Telling the converter about types it does not " ~
+			"know helps it parse the code, and decides whether an indirection is removed from a pointer declaration.");
+		_wndClassTypesText.setTip("Names of types with reference semantics, with the same effect as the value types " ~
+			"beside them.");
+		_wndLoad.setTip("Reads the settings of the dialog from a configuration file.");
+		_wndSave.setTip("Writes the settings to a configuration file, which the command line converter cpp2d can read.");
+		_wndConvert.setTip("Converts the input according to the settings above.");
 	}
 
 	LRESULT _OnDestroy(UINT uiMsg, WPARAM wParam, LPARAM lParam, ref BOOL fHandled)

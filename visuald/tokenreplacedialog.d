@@ -158,8 +158,8 @@ class TokenReplacePane : DisposingComObject, IVsWindowPane
 	HRESULT GetDefaultSize(/+[out]+/ SIZE *psize)
 	{
 		mixin(LogCallMix2);
-		psize.cx = scaleSystemPixels(400);
-		psize.cy = scaleSystemPixels(240);
+		psize.cx = scaleSystemPixels(560);
+		psize.cy = scaleSystemPixels(320);
 		return S_OK;
 	}
 	HRESULT ClosePane()
@@ -362,6 +362,8 @@ private:
 		_wndMatchBraces.AddWindowStyle(WS_TABSTOP);
 		_wndIncComment .AddWindowStyle(WS_TABSTOP);
 
+		_createTips();
+
 		_wndBack.applyTheme();
 
 		_ReadStateFromRegistry();
@@ -371,6 +373,25 @@ private:
 		_layoutViews(r.right - r.left, r.bottom - r.top);
 		// _InitializeToolbar();
 		return S_OK;
+	}
+
+	// The hints shown while the mouse rests on one of the controls
+	void _createTips()
+	{
+		_wndFindText.setTip("A sequence of D tokens to search for.\n" ~
+			"$NAME captures any sequence of tokens, $_identNAME an identifier, $_exprNAME a brace matched expression.");
+		_wndNext.setTip("Selects the next match after the caret, or the first one in the document if there is none.");
+		_wndPrev.setTip("Selects the last match before the selection.");
+		_wndReplaceText.setTip("The text to put in place of a match.\n" ~
+			"Each $ token of the search text is replaced by what it captured, $* by the whole match.");
+		_wndReplace.setTip("Replaces the selection if it matches the search text exactly, and selects the next match.");
+		_wndReplaceAll.setTip("Replaces every match of the search text, in the whole document or in the selection.");
+		_wndLookIn.setTip("The part of the document that Replace All changes.");
+		_wndMatchCase.setTip("Distinguish upper and lower case when matching identifiers.");
+		_wndMatchBraces.setTip("A captured sequence must have its parentheses and braces balanced, so that it does not " ~
+			"run past the end of the construct it belongs to.");
+		_wndIncComment.setTip("The whitespace and comments in front of a match are replaced along with it.");
+		_wndClose.setTip("Hides the window.");
 	}
 
 	LRESULT _OnDestroy(UINT uiMsg, WPARAM wParam, LPARAM lParam, ref BOOL fHandled)

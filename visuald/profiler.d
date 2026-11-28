@@ -216,8 +216,10 @@ class ProfilePane : DisposingComObject, IVsWindowPane
 	HRESULT GetDefaultSize(/+[out]+/ SIZE *psize)
 	{
 		mixin(LogCallMix2);
-		psize.cx = 300;
-		psize.cy = 200;
+		// Written for 96 dpi, as the window does not exist to be measured yet.  The
+		// height is meant for the function list and the two fan lists below it.
+		psize.cx = scaleSystemPixels(600);
+		psize.cy = scaleSystemPixels(440);
 		return S_OK;
 	}
 	HRESULT ClosePane()
@@ -386,6 +388,13 @@ private:
 				return _OnFileListHdrItemChanged(wParam, nmhdr, fHandled);
 			if (nmhdr.idFrom == IDC_TOOLBAR && nmhdr.code == TBN_GETINFOTIP)
 				return _OnToolbarGetInfoTip(wParam, nmhdr, fHandled);
+			// The tooltip of the toolbar asks for the text of the button under the mouse
+			if((nmhdr.code == TBN_GETDISPINFOW || nmhdr.code == TTN_GETDISPINFOW)
+			&& _wndToolbar && _wndToolbar.onTipNotify(nmhdr))
+			{
+				fHandled = TRUE;
+				return 0;
+			}
 			break;
 		default:
 			break;
@@ -885,8 +894,10 @@ private:
 
 				TBBUTTON initButton(int id, ubyte style)
 				{
+					// Without a string of its own the toolbar asks the window for the text
+					// of the tooltip of the button, see ToolBar.onTipNotify.
 					return TBBUTTON(id < 0 ? IDR_LAST - IDR_FIRST + 1 : id - IDR_FIRST,
-					                id, TBSTATE_ENABLED, style, TBBUTTON.bReserved.init, 0, 0);
+					                id, TBSTATE_ENABLED, style, TBBUTTON.bReserved.init, 0, -1);
 				}
 				static const TBBUTTON[] s_tbb = [
 					initButton(IDR_ALTERNATEROWCOLOR, BTNS_CHECK),
@@ -902,6 +913,7 @@ private:
 				hr = _wndToolbar.SendMessage(TB_ADDBUTTONS, s_tbb.length, cast(LPARAM)s_tbb.ptr) ? S_OK : E_FAIL;
 				if (SUCCEEDED(hr))
 				{
+					_wndToolbar.setTipProvider(&this._toolbarTip);
 					hr = _InitializeSwitches();
 				}
 			}
@@ -1012,6 +1024,7 @@ private:
 									   LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP);
 
 			_InitializeToolbar();
+			_createTips();
 
 			// The pane is a plain Win32 window that would stay light gray in a dark
 			// IDE, so let it follow the color scheme as well
@@ -1019,6 +1032,14 @@ private:
 		}
 		//return CComCompositeControl<CFlatSolutionExplorer>::OnInitDialog(uiMsg, wParam, lParam, fHandled);
 		return S_OK;
+	}
+
+	void _createTips()
+	{
+		// The lists are left out on purpose: they show a tooltip for a label that
+		// does not fit its column, and a hint of their own would hide it.
+		_wndFileWheel.setTip("Path of the trace log written by the profiler that the lists below show.\n" ~
+			"Press Enter to open the trace log file.");
 	}
 
 	LRESULT _OnCalcSize(UINT uiMsg, WPARAM wParam, LPARAM lParam, ref BOOL fHandled)
@@ -1872,37 +1893,37 @@ else
 		return 0;
 	}
 
-	LRESULT _OnToolbarGetInfoTip(WPARAM idCtrl, ref NMHDR *pnmh, ref BOOL fHandled)
+	// The hint for a toolbar button, shown in the status bar of the shell while the
+	// mouse rests on the button, and in the tooltip of the button.
+	extern(D) string _toolbarTip(int id)
 	{
-		NMTBGETINFOTIP *pnmtbgit = cast(NMTBGETINFOTIP *)pnmh;
-		string tip;
-		switch(pnmtbgit.iItem)
+		switch(id)
 		{
 		case IDR_ALTERNATEROWCOLOR:
-			tip = "Toggle alternating row background color";
-			break;
+			return "Toggle alternating row background color";
 		case IDR_FULLDECO:
-			tip = "Show full name decoration";
-			break;
+			return "Show full name decoration";
 		case IDR_CLOSEONRETURN:
-			tip = "Close search window when item selected or focus lost";
-			break;
+			return "Close profiler window when item selected or focus lost";
 		case IDR_FANINOUT:
-			tip = "Show Fan In/Out";
-			break;
+			return "Show the functions calling and called by the selected function";
 		case IDR_REFRESH:
-			tip = "Reread trace log to update display";
-			break;
+			return "Reread trace log to update display";
 		case IDR_SETTRACE:
-			tip = "Set trace log file from current project";
-			break;
+			return "Set trace log file from current project";
 		case IDR_REMOVETRACE:
-			tip = "Delete current trace.log to reinit profiling";
-			break;
+			return "Delete current trace.log to reinit profiling";
 		default:
 			break;
 		}
-		wstring wtip = toUTF16(tip) ~ '\000';
+		return null;
+	}
+
+	LRESULT _OnToolbarGetInfoTip(WPARAM idCtrl, ref NMHDR *pnmh, ref BOOL fHandled)
+	{
+		NMTBGETINFOTIP *pnmtbgit = cast(NMTBGETINFOTIP *)pnmh;
+		string tip = _toolbarTip(pnmtbgit.iItem);
+		wstring wtip = toUTF16(tip ? tip : "") ~ '\000';
 		int cnt = min(wtip.length, pnmtbgit.cchTextMax);
 		pnmtbgit.pszText[0..cnt] = wtip.ptr[0..cnt];
 		fHandled = TRUE;

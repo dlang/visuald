@@ -268,8 +268,9 @@ class SearchPane : DisposingComObject, IVsWindowPane
 	HRESULT GetDefaultSize(/+[out]+/ SIZE *psize)
 	{
 		mixin(LogCallMix2);
-		psize.cx = 300;
-		psize.cy = 200;
+		// Written for 96 dpi, as the window does not exist to be measured yet
+		psize.cx = scaleSystemPixels(480);
+		psize.cy = scaleSystemPixels(320);
 		return S_OK;
 	}
 	HRESULT ClosePane()
@@ -502,6 +503,13 @@ private:
 				return _OnFileListHdrItemChanged(wParam, nmhdr, fHandled);
 			if (nmhdr.idFrom == IDC_TOOLBAR && nmhdr.code == TBN_GETINFOTIP)
 				return _OnToolbarGetInfoTip(wParam, nmhdr, fHandled);
+			// The tooltip of the toolbar asks for the text of the button under the mouse
+			if((nmhdr.code == TBN_GETDISPINFOW || nmhdr.code == TTN_GETDISPINFOW)
+			&& _wndToolbar && _wndToolbar.onTipNotify(nmhdr))
+			{
+				fHandled = TRUE;
+				return 0;
+			}
 			break;
 		default:
 			break;
@@ -932,7 +940,9 @@ private:
 
 				TBBUTTON initButton(int id, ubyte style)
 				{
-					return TBBUTTON(id < 0 ? 10 : id - IDR_FIRST, id, TBSTATE_ENABLED, style, TBBUTTON.bReserved.init, 0, 0);
+					// Without a string of its own the toolbar asks the window for the text
+					// of the tooltip of the button, see ToolBar.onTipNotify.
+					return TBBUTTON(id < 0 ? 10 : id - IDR_FIRST, id, TBSTATE_ENABLED, style, TBBUTTON.bReserved.init, 0, -1);
 				}
 				static const TBBUTTON[] s_tbb = [
 					initButton(IDR_SEARCHFILE,        BTNS_CHECKGROUP),
@@ -951,6 +961,7 @@ private:
 				hr = _wndToolbar.SendMessage(TB_ADDBUTTONS, s_tbb.length, cast(LPARAM)s_tbb.ptr) ? S_OK : E_FAIL;
 				if (SUCCEEDED(hr))
 				{
+					_wndToolbar.setTipProvider(&this._toolbarTip);
 					hr = _InitializeSwitches();
 				}
 			}
@@ -1052,6 +1063,7 @@ private:
 			_InitializeFileList();
 
 			_InitializeToolbar();
+			_createTips();
 
 			// The pane is a plain Win32 window that would stay light gray in a dark
 			// IDE, so let it follow the color scheme as well
@@ -1059,6 +1071,12 @@ private:
 		}
 		//return CComCompositeControl<CFlatSolutionExplorer>::OnInitDialog(uiMsg, wParam, lParam, fHandled);
 		return S_OK;
+	}
+
+	void _createTips()
+	{
+		_wndFileWheel.setTip("Enter the name, or a part of it, of a file or symbol to search for, " ~
+			"and press Enter to open it.\nThe list below shows all matches.");
 	}
 
 	LRESULT _OnCalcSize(UINT uiMsg, WPARAM wParam, LPARAM lParam, ref BOOL fHandled)
@@ -2034,46 +2052,44 @@ else
 		return 0;
 	}
 
-	LRESULT _OnToolbarGetInfoTip(WPARAM idCtrl, ref NMHDR *pnmh, ref BOOL fHandled)
+	// The hint for a toolbar button, shown in the status bar of the shell while the
+	// mouse rests on the button, and in the tooltip of the button.
+	extern(D) string _toolbarTip(int id)
 	{
-		NMTBGETINFOTIP *pnmtbgit = cast(NMTBGETINFOTIP *)pnmh;
-		string tip;
-		switch(pnmtbgit.iItem)
+		switch(id)
 		{
 		case IDR_COMBINECOLUMNS:
 			if(_iqp.searchFile)
-				tip = "Toggle single/double column display of name and path";
+				return "Toggle single/double column display of name and path";
 			else
-				tip = "Toggle single/double column display of name and type";
-			break;
+				return "Toggle single/double column display of name and type";
 		case IDR_ALTERNATEROWCOLOR:
-			tip = "Toggle alternating row background color";
-			break;
+			return "Toggle alternating row background color";
 		case IDR_GROUPBYKIND:
-			tip = "Grouped display by kind";
-			break;
+			return "Grouped display by kind";
 		case IDR_CLOSEONRETURN:
-			tip = "Close search window when item selected or focus lost";
-			break;
+			return "Close search window when item selected or focus lost";
 		case IDR_WHOLEWORD:
-			tip = "Match whole word only";
-			break;
+			return "Match whole word only";
 		case IDR_CASESENSITIVE:
-			tip = "Match case insensitive";
-			break;
+			return "Match case insensitive";
 		case IDR_REGEXP:
-			tip = "Match by regular expression";
-			break;
+			return "Match by regular expression";
 		case IDR_SEARCHFILE:
-			tip = "Search for file in solution";
-			break;
+			return "Search for file in solution";
 		case IDR_SEARCHSYMBOL:
-			tip = "Search for symbol in solution";
-			break;
+			return "Search for symbol in solution";
 		default:
 			break;
 		}
-		wstring wtip = toUTF16(tip) ~ '\000';
+		return null;
+	}
+
+	LRESULT _OnToolbarGetInfoTip(WPARAM idCtrl, ref NMHDR *pnmh, ref BOOL fHandled)
+	{
+		NMTBGETINFOTIP *pnmtbgit = cast(NMTBGETINFOTIP *)pnmh;
+		string tip = _toolbarTip(pnmtbgit.iItem);
+		wstring wtip = toUTF16(tip ? tip : "") ~ '\000';
 		int cnt = min(wtip.length, pnmtbgit.cchTextMax);
 		pnmtbgit.pszText[0..cnt] = wtip.ptr[0..cnt];
 		fHandled = TRUE;

@@ -14,6 +14,7 @@ import visuald.comutil;
 import visuald.dimagelist;
 import visuald.register;
 import visuald.hierutil;
+import visuald.hierarchy;
 import visuald.logutil;
 import visuald.fileutil;
 import visuald.stringutil;
@@ -1002,9 +1003,6 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 	// The size the shell announced for the pane, used until it has sized its window
 	int paneWidth, paneHeight;
 
-	// The hints shown while the mouse rests on one of the controls
-	HWND _tipWnd;
-
 	Label _wndProjectLabel;
 	ComboBox _wndProject;
 	Label _wndPackageLabel;
@@ -1102,11 +1100,6 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 		_wndList = null;
 		_wndShowAll = null;
 		_wndStatus = null;
-		if (_tipWnd)
-		{
-			DestroyWindow(_tipWnd);
-			_tipWnd = null;
-		}
 		mDlgFont = deleteDialogFont(mDlgFont);
 		_projects = null;
 		_packages = null;
@@ -1348,36 +1341,15 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 	// The hints shown while the mouse rests on one of the controls
 	void _createTips()
 	{
-		_tipWnd = CreateWindowExW(WS_EX_TOOLWINDOW, TOOLTIPS_CLASSW, null,
-			WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX | TTS_USEVISUALSTYLE,
-			CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
-			_wndBack.hwnd, null, null, null);
-		if (!_tipWnd)
-			return;
-		SetWindowPos(_tipWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-
-		_addTip(_wndProject, "The project whose dub packages are listed below.");
-		_addTip(_wndPackage, "The name of the package to add to the dependencies of the project.");
-		_addTip(_wndAdd, "Adds the package named in the field to the dependencies of the project, keeping the order and the formatting of the manifest.");
-		_addTip(_wndRemove, "Removes the selected package from the manifest of the project.\nOnly packages declared by the project can be removed.");
-		_addTip(_wndSearch, "Filters the list below by name and description.\nPress Enter to query the package registry, which matches descriptions too.");
-		_addTip(_wndSearchButton, "dub search: looks in the package registry for packages whose name or description matches the term.");
-		_addTip(_wndUpgrade, "dub upgrade: selects the latest versions matching the manifest and writes them to dub.selections.json.");
-		_addTip(_wndRefresh, "Reads the manifest again and resolves the dependency graph.");
-		_addTip(_wndShowAll, "Also lists the packages of the dependency graph that the current configuration does not build.");
-	}
-
-	void _addTip(Widget wnd, string text)
-	{
-		if (!_tipWnd || !wnd)
-			return;
-		TTTOOLINFOW ti;
-		ti.cbSize = TTTOOLINFOW.sizeof;
-		ti.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-		ti.hwnd = _wndBack.hwnd;
-		ti.uId = cast(UINT_PTR)wnd.hwnd;
-		ti.lpszText = _toUTF16z(text);
-		SendMessageW(_tipWnd, TTM_ADDTOOLW, 0, cast(LPARAM)&ti);
+		_wndProject.setTip("The project whose dub packages are listed below.");
+		_wndPackage.setTip("The name of the package to add to the dependencies of the project.");
+		_wndAdd.setTip("Adds the package named in the field to the dependencies of the project, keeping the order and the formatting of the manifest.");
+		_wndRemove.setTip("Removes the selected package from the manifest of the project.\nOnly packages declared by the project can be removed.");
+		_wndSearch.setTip("Filters the list below by name and description.\nPress Enter to query the package registry, which matches descriptions too.");
+		_wndSearchButton.setTip("dub search: looks in the package registry for packages whose name or description matches the term.");
+		_wndUpgrade.setTip("dub upgrade: selects the latest versions matching the manifest and writes them to dub.selections.json.");
+		_wndRefresh.setTip("Reads the manifest again and resolves the dependency graph.");
+		_wndShowAll.setTip("Also lists the packages of the dependency graph that the current configuration does not build.");
 	}
 
 	void _layoutViews(int w, int h)
@@ -1478,11 +1450,6 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 		_wndList = null;
 		_wndShowAll = null;
 		_wndStatus = null;
-		if (_tipWnd)
-		{
-			DestroyWindow(_tipWnd);
-			_tipWnd = null;
-		}
 	}
 
 	void setStatus(string text)
@@ -2074,4 +2041,29 @@ bool solutionHasDubManifest()
 		if (prj.manifest.length)
 			return true;
 	return false;
+}
+
+// Whether the "Dub Packages..." command applies to the current selection: a selected
+// project needs a manifest itself, but if the selection is not a project (the "D"
+// menu), any project of the solution may have one.
+bool dubManifestInSelection()
+{
+	string file = getSelectedProjectFile();
+	if (!file.length)
+		return solutionHasDubManifest();
+	foreach (prj; enumDubProjects())
+		if (CompareFilenames(prj.file, file) == 0)
+			return prj.manifest.length != 0;
+	return false;   // the selected project cannot have dub dependencies
+}
+
+// Whether the commands "Dub Upgrade" and "Dub Refresh" apply to the current
+// selection: they are implemented by the Visual D project hierarchy for its
+// projects that use dub.
+bool selectionUsesDub()
+{
+	string file = getSelectedProjectFile();
+	if (!isVisualDProjectFile(file))
+		return false;
+	return dubManifest(dirName(file)).length != 0;
 }

@@ -2595,6 +2595,25 @@ bool solutionHasVisualDProjects()
 	return getVisualDProjectFiles().length != 0;
 }
 
+// Whether the project file is loaded by the Visual D project system
+bool isVisualDProjectFile(string projfile)
+{
+	if(!projfile.length)
+		return false;
+	foreach(file; getVisualDProjectFiles())
+		if(CompareFilenames(file, projfile) == 0)
+			return true;
+	return false;
+}
+
+// Whether the current selection is a node of a Visual D project.  The commands of
+// the project context menu are implemented by the project hierarchy, which the shell
+// does not query for projects of other types, so the package has to decline them there.
+bool selectionIsVisualDProject()
+{
+	return isVisualDProjectFile(getSelectedProjectFile());
+}
+
 // Convert the .visualdproj of every Visual D project in the solution to a native .vcxproj
 int OnCmdConvertAllVcxproj()
 {

@@ -980,6 +980,44 @@ IVsHierarchy getProjectForSourceFile(string file)
 }
 
 ///////////////////////////////////////////////////////////////
+// returns addref'd hierarchy of the current selection
+IVsHierarchy getSelectedHierarchy()
+{
+	auto srpMonSel = queryService!(IVsMonitorSelection)();
+	if(!srpMonSel)
+		return null;
+	scope(exit) release(srpMonSel);
+
+	IVsHierarchy pHierarchy;
+	VSITEMID itemid;
+	IVsMultiItemSelect srpMultiItemSelect;
+	ISelectionContainer srpSelectionContainer;
+	if(srpMonSel.GetCurrentSelection(&pHierarchy, &itemid, &srpMultiItemSelect, &srpSelectionContainer) != S_OK)
+		return null;
+	release(srpMultiItemSelect);
+	release(srpSelectionContainer);
+	if(!pHierarchy || itemid == VSITEMID_NIL)
+		return release(pHierarchy);
+	return pHierarchy;
+}
+
+///////////////////////////////////////////////////////////////
+// The project file of the project the current selection belongs to,
+// null if the selection is not a node of a project
+string getSelectedProjectFile()
+{
+	IVsHierarchy pHierarchy = getSelectedHierarchy();
+	if(!pHierarchy)
+		return null;
+	scope(exit) release(pHierarchy);
+
+	BSTR name;
+	if(pHierarchy.GetCanonicalName(VSITEMID_ROOT, &name) != S_OK)
+		return null;
+	return detachBSTR(name);
+}
+
+///////////////////////////////////////////////////////////////
 // returns addref'd Config
 Config getProjectConfig(string file, bool genCmdLine = false)
 {

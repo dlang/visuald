@@ -427,6 +427,14 @@ class Widget
 			delChild(child);
 		}
 
+		if(_tipWnd)
+		{
+			// The tooltip is owned by this window and would go with it, but do not
+			// leave the handle behind for a window that gets reused.
+			DestroyWindow(_tipWnd);
+			_tipWnd = null;
+		}
+
 		if(hwnd)
 		{
 			if(!attached)
@@ -642,6 +650,62 @@ class Widget
 	{
 		return cast(Widget)cast(void*)GetWindowLongPtrA(hwnd, GWL_USERDATA);
 	}
+
+	// A hint shown while the mouse rests on the control.  The tooltip control
+	// belongs to the window the control was created on and is set up with the
+	// first hint given to one of its controls.  Returns the control, so that a
+	// caller that keeps the widget can attach the hint in the same statement.
+	Widget setTip(string text)
+	{
+		if(!hwnd || !text.length)
+			return this;
+
+		// The hints of all controls of a window are collected in a single tooltip
+		// control, which also keeps the delay and the appearance consistent.
+		Widget owner = parent ? parent : this;
+		if(!owner._tipWnd && !owner.createTips())
+			return this;
+
+		TTTOOLINFOW ti;
+		ti.cbSize = TTTOOLINFOW.sizeof;
+		ti.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
+		ti.hwnd = owner.hwnd;
+		ti.uId = cast(UINT_PTR)hwnd;
+		ti.lpszText = owner._tipText(text).ptr;
+		.SendMessageW(owner._tipWnd, TTM_ADDTOOLW, 0, cast(LPARAM)&ti);
+		return this;
+	}
+
+	// The tooltip control that shows the hints of the controls of this window.
+	// It is a popup owned by the window, so the system destroys it with it.
+	private bool createTips()
+	{
+		_tipWnd = CreateWindowExW(WS_EX_TOOLWINDOW, TOOLTIPS_CLASSW, null,
+			WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX | TTS_USEVISUALSTYLE,
+			CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+			hwnd, null, hInst, null);
+		if(!_tipWnd)
+			return false;
+		.SetWindowPos(_tipWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+		return true;
+	}
+
+	// The text of a hint kept for the tooltip control, which refers to it rather
+	// than copying it.  The strings live as long as the window does.
+	private wchar[] _tipText(string text)
+	{
+		wchar[]* tip = text in _tipStrings;
+		if(!tip)
+		{
+			wstring wtext = toUTF16(text) ~ '\0';
+			_tipStrings[text] = cast(wchar[])wtext; // the array is freshly created and owned here
+			tip = text in _tipStrings;
+		}
+		return *tip;
+	}
+
+	HWND _tipWnd;                // the tooltip control of the controls of this window
+	wchar[][string] _tipStrings; // the hints of the controls, kept for the tooltip
 
 	// Sets the colors of the current color scheme, which the package reads from
 	// the shell, and the service that themes the common controls.  All windows
@@ -1300,6 +1364,73 @@ class ToolBar : Widget
 
 		return .SendMessage(hwnd, TB_SETBUTTONINFO, id, cast(LPARAM)&tbi) != 0;
 	}
+
+	// The hint shown while the mouse rests on a button is asked for by command
+	// id, so that it can follow the state of the window.  The toolbar has to be
+	// created with the TBSTYLE_TOOLTIPS style, and the window hosting it has to
+	// pass its tooltip notifications to onTipNotify.
+	ToolBar setTipProvider(string delegate(int id) provider)
+	{
+		_tipProvider = provider;
+		return this;
+	}
+
+	// The tooltip of a toolbar is a control of its own that asks the hosting
+	// window for the text of the button under the mouse.  Handles the two
+	// notification codes the common controls use for the request, and reports
+	// whether the hint of one of our buttons was shown.
+	bool onTipNotify(NMHDR* nmhdr)
+	{
+		int id;
+		wchar** dest;
+		int avail;
+
+		if(nmhdr.code == TBN_GETDISPINFOW)
+		{
+			NMTBDISPINFOW* info = cast(NMTBDISPINFOW*)nmhdr;
+			id = info.idCommand;
+			dest = &info.pszText;
+			avail = info.cchText;
+		}
+		else if(nmhdr.code == TTN_GETDISPINFOW)
+		{
+			// The toolbar forwards the request of its tooltip control and passes the
+			// command id of the button in the lParam of the notification.
+			NMTTDISPINFOW* info = cast(NMTTDISPINFOW*)nmhdr;
+			id = cast(int)cast(INT_PTR)info.lParam;
+			dest = &info.lpszText;
+			avail = 0;
+		}
+		else
+			return false;
+
+		if(!_tipProvider)
+			return false;
+		string text = _tipProvider(id);
+		if(!text.length)
+			return false;
+		wstring wtext = toUTF16(text) ~ '\0';
+		wchar[] tip = cast(wchar[])wtext; // the array is freshly created and owned here
+
+		if(avail > 0)
+		{
+			// The sender has given us a buffer of a known size to fill
+			int cnt = tip.length < avail - 1 ? cast(int)tip.length : avail - 1;
+			(*dest)[0 .. cnt] = tip[0 .. cnt];
+			(*dest)[cnt] = 0;
+		}
+		else
+		{
+			// The tooltip control refers to the text instead of copying it, so the
+			// toolbar keeps it alive.
+			_tipTexts[id] = tip;
+			*dest = _tipTexts[id].ptr;
+		}
+		return true;
+	}
+
+	string delegate(int id) _tipProvider;
+	wchar[][int] _tipTexts; // the hints handed out by pointer
 }
 
 class ListView : Widget
