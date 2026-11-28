@@ -35,7 +35,7 @@ import std.conv;
 import std.file;
 import std.json;
 import std.path;
-import std.process : execute, ExecConfig = Config;
+import std.process : pipeProcess, wait, killProcess = kill, Redirect, ExecConfig = Config;
 import std.string;
 import std.utf;
 
@@ -63,8 +63,18 @@ struct DubPackage
 	string resolved;    // version selected by dub
 	string description;
 	string path;        // directory of the package
+	string source;      // where the package comes from, see kSourceProject
 	bool   declared;    // listed in the manifest of the project
 	bool   active;      // used by the current configuration
+}
+
+// What the Source column of the package list tells
+enum : string
+{
+	kSourceProject    = "Project",     // declared in the manifest of the project
+	kSourceDependency = "Dependency",  // pulled in by the dependency graph
+	kSourceUnused     = "Unused",      // in the graph, but not built
+	kSourceOnline     = "Online",      // found in the package registry
 }
 
 bool createDubWindow()
@@ -184,9 +194,17 @@ DubResult runDub(string dubexe, string workdir, string[] args)
 	res.status = -1;
 	try
 	{
-		auto pr = execute([dubexe] ~ args, null, ExecConfig.suppressConsole, size_t.max, workdir);
-		res.status = pr.status;
-		res.output = pr.output;
+		// dub writes its error messages to stderr, so merge it into the output
+		auto pipes = pipeProcess([dubexe] ~ args, Redirect.stdin | Redirect.stdout | Redirect.stderrToStdout,
+			null, ExecConfig.suppressConsole, workdir);
+		scope(failure) killProcess(pipes.pid);
+		pipes.stdin.close(); // dub must not wait for input from the IDE
+		string output;
+		ubyte[4096] buffer;
+		for(ubyte[] chunk = pipes.stdout.rawRead(buffer[]); chunk.length; chunk = pipes.stdout.rawRead(buffer[]))
+			output ~= cast(string) chunk;
+		res.output = output;
+		res.status = wait(pipes.pid);
 	}
 	catch(Exception e)
 	{
@@ -254,61 +272,144 @@ DubPackage[] readManifestDependencies(string manifest)
 	else
 		pkgs = readJsonDependencies(text);
 
-	sort!((ref a, ref b) => a.name < b.name)(pkgs);
+	// The list keeps the order the entries have in the manifest
 	return pkgs;
 }
 
+// The dependencies of dub.json in the order they are written in the file.
+// std.json collects the members of an object in an associative array, which
+// loses that order, so the text of the manifest is scanned instead.
 DubPackage[] readJsonDependencies(string text)
 {
 	DubPackage[] pkgs;
-	JSONValue root;
-	try
-		root = parseJSON(text);
-	catch(Exception e)
-		return pkgs;
+	JsonWalker w = { text };
 
-	auto deps = jsonMember(&root, "dependencies");
-	if(!deps)
-		return pkgs;
-
-	void addPackage(string name, JSONValue* spec)
+	while(true)
 	{
-		if(!name.length)
-			return;
-		DubPackage pkg;
-		pkg.name = name;
-		pkg.declared = true;
-		if(spec)
+		ptrdiff_t pos = indexOf(text[w.i .. $], "\"dependencies\"");
+		if(pos < 0)
+			break;
+		w.i += cast(size_t)pos + 14; // length of "\"dependencies\""
+		w.skipSpace();
+		if(w.i >= text.length || text[w.i] != ':')
+			continue;
+		w.i++;
+		w.skipSpace();
+		if(w.i >= text.length)
+			break;
+
+		if(text[w.i] == '{')
 		{
-			if(spec.type == JSONType.string)
-				pkg.requested = spec.str;
-			else if(spec.type == JSONType.object)
+			w.i++;
+			while(true)
 			{
-				pkg.requested = jsonString(spec, "version");
-				pkg.path = jsonString(spec, "path");
+				w.skipSpace();
+				if(w.i >= text.length || text[w.i] == '}')
+					break;
+				DubPackage pkg;
+				if(!readJsonDependencyEntry(w, pkg))
+					break;
+				pkgs ~= pkg;
+				w.skipSpace();
+				if(w.i < text.length && text[w.i] == ',')
+					w.i++;
 			}
 		}
-		pkgs ~= pkg;
-	}
+		else if(text[w.i] == '[')
+		{
+			w.i++;
+			while(true)
+			{
+				w.skipSpace();
+				if(w.i >= text.length || text[w.i] != '"')
+					break;
+				DubPackage pkg;
+				pkg.name = w.readString();
+				pkg.declared = true;
+				if(pkg.name.length)
+					pkgs ~= pkg;
+				w.skipSpace();
+				if(w.i < text.length && text[w.i] == ',')
+					w.i++;
+			}
+		}
+		else if(text[w.i] == '"')
+		{
+			DubPackage pkg;
+			pkg.name = w.readString();
+			pkg.declared = true;
+			if(pkg.name.length)
+				pkgs ~= pkg;
+		}
+		else
+			continue; // not a list of dependencies we understand
 
-	switch(deps.type)
-	{
-		case JSONType.object:
-			foreach(name, ref spec; deps.object)
-				addPackage(name, &spec);
-			break;
-		case JSONType.string:
-			addPackage(deps.str, null);
-			break;
-		case JSONType.array:
-			foreach(ref spec; deps.array)
-				if(spec.type == JSONType.string)
-					addPackage(spec.str, null);
-			break;
-		default:
-			break;
+		break; // only the dependencies of the project itself count
 	}
 	return pkgs;
+}
+
+// Reads one entry of the dependencies object, w is at the quote of the package
+// name.  The version specification is either a string or an object with the
+// members "version" and "path".
+bool readJsonDependencyEntry(ref JsonWalker w, out DubPackage pkg)
+{
+	if(w.i >= w.text.length || w.text[w.i] != '"')
+		return false;
+	pkg.name = w.readString();
+	if(!pkg.name.length)
+		return false;
+	pkg.declared = true;
+
+	w.skipSpace();
+	if(w.i >= w.text.length || w.text[w.i] != ':')
+		return false;
+	w.i++;
+	w.skipSpace();
+	if(w.i >= w.text.length)
+		return false;
+
+	if(w.text[w.i] == '"')
+		pkg.requested = w.readString();
+	else if(w.text[w.i] == '{')
+	{
+		w.i++;
+		while(true)
+		{
+			w.skipSpace();
+			if(w.i >= w.text.length)
+				return false;
+			if(w.text[w.i] == '}')
+			{
+				w.i++;
+				break;
+			}
+			if(w.text[w.i] != '"')
+				return false;
+			string member = w.readString();
+			w.skipSpace();
+			if(w.i >= w.text.length || w.text[w.i] != ':')
+				return false;
+			w.i++;
+			w.skipSpace();
+			if(w.i < w.text.length && w.text[w.i] == '"')
+			{
+				string value = w.readString();
+				if(member == "version")
+					pkg.requested = value;
+				else if(member == "path")
+					pkg.path = value;
+			}
+			else if(!w.skipValue())
+				return false;
+			w.skipSpace();
+			if(w.i < w.text.length && w.text[w.i] == ',')
+				w.i++;
+		}
+	}
+	else if(!w.skipValue())
+		return false;
+	return true;
 }
 
 DubPackage[] readSdlDependencies(string text)
@@ -385,6 +486,16 @@ string[string] readSelections(string dir)
 	return versions;
 }
 
+// The JSON of the output of a dub command, ignoring any messages dub writes to stderr
+string jsonText(string output)
+{
+	ptrdiff_t first = indexOf(output, "{");
+	ptrdiff_t last = lastIndexOf(output, "}");
+	if(first < 0 || last < first)
+		return null;
+	return output[first .. last + 1];
+}
+
 // The packages of the resolved dependency graph, from "dub describe"
 DubPackage[] readDubDescribe(DubResult res)
 {
@@ -392,9 +503,13 @@ DubPackage[] readDubDescribe(DubResult res)
 	if(!res.ok())
 		return pkgs;
 
+	string text = jsonText(res.output);
+	if(!text.length)
+		return pkgs;
+
 	JSONValue root;
 	try
-		root = parseJSON(res.output);
+		root = parseJSON(text);
 	catch(Exception e)
 		return pkgs;
 
@@ -443,6 +558,7 @@ DubPackage[] readDubSearch(DubResult res)
 		pkg.name = strip(s[0 .. open]);
 		pkg.resolved = s[open + 1 .. close];
 		pkg.description = strip(s[close + 1 .. $]);
+		pkg.source = kSourceOnline;
 		if(pkg.name.length)
 			pkgs ~= pkg;
 	}
@@ -523,8 +639,26 @@ struct JsonWalker
 
 	void skipSpace()
 	{
-		while(i < text.length && (text[i] == ' ' || text[i] == '\t' || text[i] == '\r' || text[i] == '\n'))
-			i++;
+		while(i < text.length)
+		{
+			char c = text[i];
+			if(c == ' ' || c == '\t' || c == '\r' || c == '\n')
+				i++;
+			else if(c == '/' && i+1 < text.length && text[i+1] == '/')
+			{
+				while(i < text.length && text[i] != '\n')
+					i++;
+			}
+			else if(c == '/' && i+1 < text.length && text[i+1] == '*')
+			{
+				i += 2;
+				while(i+1 < text.length && !(text[i] == '*' && text[i+1] == '/'))
+					i++;
+				i = i+1 < text.length ? i+2 : text.length;
+			}
+			else
+				break;
+		}
 	}
 
 	// Reads a quoted string, i is at the opening quote
@@ -640,6 +774,190 @@ bool removeSdlDependency(string text, string name, out string result)
 	return removed;
 }
 
+// Adds a dependency to dub.json without rewriting the whole file, so that the
+// order of the entries and the formatting of the manifest are kept.
+bool addJsonDependency(string text, string name, string ver, out string result)
+{
+	result = text;
+	JsonWalker w = { text };
+
+	while(true)
+	{
+		ptrdiff_t pos = indexOf(text[w.i .. $], "\"dependencies\"");
+		if(pos < 0)
+			break;
+		size_t keyStart = w.i + cast(size_t)pos;
+		w.i = keyStart + 14; // length of "\"dependencies\""
+		w.skipSpace();
+		if(w.i >= text.length || text[w.i] != ':')
+			continue;
+		w.i++;
+		w.skipSpace();
+		if(w.i >= text.length || text[w.i] != '{')
+			return false; // dub has to rewrite a manifest we cannot walk
+
+		size_t open = w.i;
+		w.i++;
+		size_t after = w.i;   // the place a further entry can be appended to
+		bool comma = false;
+		while(true)
+		{
+			w.skipSpace();
+			if(w.i >= text.length)
+				return false;
+			if(text[w.i] == '}')
+				break;
+			if(text[w.i] != '"')
+				return false;
+			if(w.readString() == name)
+				return false;   // the package is a dependency already
+			w.skipSpace();
+			if(w.i >= text.length || text[w.i] != ':')
+				return false;
+			w.i++;
+			if(!w.skipValue())
+				return false;
+			after = w.i;
+			comma = false;
+			w.skipSpace();
+			if(w.i < text.length && text[w.i] == ',')
+			{
+				w.i++;
+				after = w.i;
+				comma = true;
+			}
+		}
+
+		string entry = "\"" ~ name ~ "\": \"" ~ ver ~ "\"";
+		if(after == open+1 || indexOf(text[open+1 .. after], '\n') < 0)
+			result = text[0 .. after] ~ (after == open+1 ? " " : ", ") ~ entry ~ text[after .. $];
+		else
+			result = text[0 .. after] ~ (comma ? "" : ",") ~ "\n" ~
+				memberIndent(text, open, keyStart) ~ entry ~ text[after .. $];
+		return true;
+	}
+
+	// The manifest has no dependencies yet, so add the object holding them
+	ptrdiff_t start = indexOf(text, "{");
+	if(start < 0)
+		return false;
+	size_t open = cast(size_t)start;
+	size_t close = matchBrace(text, open);
+	if(close == size_t.max)
+		return false;
+
+	size_t prev = backSpace(text, close);   // behind the last member of the object
+	if(prev <= open+1)  // an empty manifest
+	{
+		result = text[0 .. close] ~ "\"dependencies\": { \"" ~ name ~ "\": \"" ~ ver ~ "\" }" ~ text[close .. $];
+		return true;
+	}
+
+	string keyIndent = lineIndent(text, prev - 1);  // where a further member of the object goes
+	string block = "\"dependencies\": {\n" ~ keyIndent ~ (indexOf(keyIndent, '\t') >= 0 ? "\t" : "  ") ~
+		"\"" ~ name ~ "\": \"" ~ ver ~ "\"\n" ~ keyIndent ~ "}";
+	result = text[0 .. prev] ~ (text[prev-1] == ',' ? "\n" : ",\n") ~ keyIndent ~ block ~ text[prev .. $];
+	return true;
+}
+
+// Adds a dependency statement to dub.sdl, behind the statements that are there
+bool addSdlDependency(string text, string name, string ver, out string result)
+{
+	result = text;
+	string eol = indexOf(text, "\r\n") >= 0 ? "\r\n" : "\n";
+
+	size_t i, insertAt, after;
+	string indent;
+	bool found;
+	while(i <= text.length)
+	{
+		size_t e = i;
+		while(e < text.length && text[e] != '\r' && text[e] != '\n')
+			e++;
+		string line = text[i .. e];
+		string s = strip(line);
+		if(s.startsWith("dependency"))
+		{
+			if(sdlQuoted(strip(s[10 .. $])) == name)
+				return false;   // the package is a dependency already
+			found = true;
+			insertAt = e;
+			after = 0;
+			while(after < line.length && (line[after] == ' ' || line[after] == '\t'))
+				after++;
+			indent = line[0 .. after];
+		}
+		if(e >= text.length)
+			break;
+		i = e + (text[e] == '\r' && e+1 < text.length && text[e+1] == '\n' ? 2 : 1);
+	}
+
+	string stmt = "dependency \"" ~ name ~ "\" version=\"" ~ ver ~ "\"";
+	if(found)
+		result = text[0 .. insertAt] ~ eol ~ indent ~ stmt ~ text[insertAt .. $];
+	else
+		result = (text.length && !text.endsWith("\n") ? text ~ eol : text) ~ stmt ~ eol;
+	return true;
+}
+
+// The white space that indents the members of the object at open.  An object
+// written on a single line is indented like its key, plus a tab.
+string memberIndent(string text, size_t open, size_t keyStart)
+{
+	ptrdiff_t nl = indexOf(text[open + 1 .. $], "\n");
+	if(nl >= 0)
+	{
+		size_t i = open + 1 + cast(size_t)nl + 1;
+		size_t start = i;
+		while(i < text.length && (text[i] == ' ' || text[i] == '\t'))
+			i++;
+		if(i > start)
+			return text[start .. i];
+	}
+	size_t start = keyStart;
+	while(start > 0 && (text[start-1] == ' ' || text[start-1] == '\t'))
+		start--;
+	return text[start .. keyStart] ~ "\t";
+}
+
+// The white space at the start of the line that holds position i
+string lineIndent(string text, size_t i)
+{
+	size_t s = i;
+	while(s > 0 && text[s-1] != '\n' && text[s-1] != '\r')
+		s--;
+	size_t e = s;
+	while(e < text.length && (text[e] == ' ' || text[e] == '\t'))
+		e++;
+	return text[s .. e];
+}
+
+// The closing brace of the object that starts at open
+size_t matchBrace(string text, size_t open)
+{
+	JsonWalker w = { text, open };
+	int depth = 0;
+	while(w.i < text.length)
+	{
+		char c = text[w.i];
+		if(c == '"')
+		{
+			w.skipString();
+			continue;
+		}
+		if(c == '{' || c == '[')
+			depth++;
+		else if(c == '}' || c == ']')
+		{
+			depth--;
+			if(depth == 0)
+				return w.i;
+		}
+		w.i++;
+	}
+	return size_t.max;
+}
+
 /////////////////////////////////////////////////////////////////////////////////
 // The tool window
 
@@ -673,12 +991,19 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 	string _dubExe;
 	bool _showAll = false;
 	bool _loading = false;
+	string _searchTerm;   // the term the packages in the list are filtered by
 
 	Window _wndParent;
 	DubWindowBack _wndBack;
 	HFONT mDlgFont;
 	int fWidth, fHeight;
 	int mTextHeight, mTextWidth;
+
+	// The size the shell announced for the pane, used until it has sized its window
+	int paneWidth, paneHeight;
+
+	// The hints shown while the mouse rests on one of the controls
+	HWND _tipWnd;
 
 	Label _wndProjectLabel;
 	ComboBox _wndProject;
@@ -727,6 +1052,12 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 		_wndParent.watchSize(&_OnParentResize);
 		_wndBack = new DubWindowBack(_wndParent, this);
 
+		// The shell often has not sized its window yet when it creates the pane, so
+		// lay the controls out at the size it has announced for them.
+		paneWidth = cx;
+		paneHeight = cy;
+		_CheckSize();
+
 		// Initialize the controls of the pane.
 		BOOL fHandled;
 		_WindowProc(_wndBack.hwnd, WM_INITDIALOG, 0, 0, fHandled);
@@ -771,6 +1102,11 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 		_wndList = null;
 		_wndShowAll = null;
 		_wndStatus = null;
+		if (_tipWnd)
+		{
+			DestroyWindow(_tipWnd);
+			_tipWnd = null;
+		}
 		mDlgFont = deleteDialogFont(mDlgFont);
 		_projects = null;
 		_packages = null;
@@ -860,6 +1196,8 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 			case IDC_DUB_SEARCH:
 				if (code == 0)
 					_onSearch();
+				else if (code == EN_CHANGE)
+					_onFilter();
 				break;
 			case IDC_DUB_ADD:
 				_onAdd();
@@ -920,7 +1258,13 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 		return rc;
 	}
 
-	extern(D) void _OnParentResize(){}
+	// Called for each size change of the parent window, through a subclass procedure.
+	// Resizing the pane window here lays out the controls while the tool window is
+	// dragged, instead of only when the shell gets round to polling the pane.
+	extern(D) void _OnParentResize()
+	{
+		_CheckSize();
+	}
 
 	void _CheckSize()
 	{
@@ -930,6 +1274,19 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 		_wndParent.GetClientRect(&rc);
 		int w = rc.right - rc.left;
 		int h = rc.bottom - rc.top;
+		if (w <= 0 || h <= 0) // the shell has not sized its window, or hid it
+		{
+			w = paneWidth;
+			h = paneHeight;
+		}
+		if (w <= 0 || h <= 0)
+			return;
+		paneWidth = w;
+		paneHeight = h;
+
+		_wndBack.GetClientRect(&rc);
+		if (rc.right - rc.left == w - 2*kPaneMargin && rc.bottom - rc.top == h - 2*kPaneMargin)
+			return;
 		_wndBack.SetWindowPos(null, kPaneMargin, kPaneMargin, w - 2*kPaneMargin, h - 2*kPaneMargin,
 			SWP_NOZORDER | SWP_NOACTIVATE);
 	}
@@ -963,7 +1320,7 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 			_wndList.SendMessage(LVM_SETEXTENDEDLISTVIEWSTYLE,
 			LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP,
 			LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP);
-		foreach (i, col; ["Package", "Requested", "Resolved", "Description"])
+		foreach (i, col; ["Package", "Source", "Requested", "Resolved", "Description"])
 		{
 			LVCOLUMNW colw;
 			colw.mask = LVCF_FMT | LVCF_TEXT | LVCF_WIDTH;
@@ -973,8 +1330,10 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 			SendMessageW(_wndList.hwnd, LVM_INSERTCOLUMNW, i, cast(LPARAM)&colw);
 		}
 
-		_wndShowAll = new CheckBox(_wndBack, "Show all packages", IDC_DUB_SHOWALL);
+		_wndShowAll = new CheckBox(_wndBack, "Show unused packages", IDC_DUB_SHOWALL);
 		_wndStatus = new Label(_wndBack, "", 0);
+
+		_createTips();
 
 		_wndBack.applyTheme();
 
@@ -984,6 +1343,41 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 
 		refreshProjects();
 		return 1;
+	}
+
+	// The hints shown while the mouse rests on one of the controls
+	void _createTips()
+	{
+		_tipWnd = CreateWindowExW(WS_EX_TOOLWINDOW, TOOLTIPS_CLASSW, null,
+			WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX | TTS_USEVISUALSTYLE,
+			CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+			_wndBack.hwnd, null, null, null);
+		if (!_tipWnd)
+			return;
+		SetWindowPos(_tipWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+
+		_addTip(_wndProject, "The project whose dub packages are listed below.");
+		_addTip(_wndPackage, "The name of the package to add to the dependencies of the project.");
+		_addTip(_wndAdd, "Adds the package named in the field to the dependencies of the project, keeping the order and the formatting of the manifest.");
+		_addTip(_wndRemove, "Removes the selected package from the manifest of the project.\nOnly packages declared by the project can be removed.");
+		_addTip(_wndSearch, "Filters the list below by name and description.\nPress Enter to query the package registry, which matches descriptions too.");
+		_addTip(_wndSearchButton, "dub search: looks in the package registry for packages whose name or description matches the term.");
+		_addTip(_wndUpgrade, "dub upgrade: selects the latest versions matching the manifest and writes them to dub.selections.json.");
+		_addTip(_wndRefresh, "Reads the manifest again and resolves the dependency graph.");
+		_addTip(_wndShowAll, "Also lists the packages of the dependency graph that the current configuration does not build.");
+	}
+
+	void _addTip(Widget wnd, string text)
+	{
+		if (!_tipWnd || !wnd)
+			return;
+		TTTOOLINFOW ti;
+		ti.cbSize = TTTOOLINFOW.sizeof;
+		ti.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
+		ti.hwnd = _wndBack.hwnd;
+		ti.uId = cast(UINT_PTR)wnd.hwnd;
+		ti.lpszText = _toUTF16z(text);
+		SendMessageW(_tipWnd, TTM_ADDTOOLW, 0, cast(LPARAM)&ti);
 	}
 
 	void _layoutViews(int w, int h)
@@ -1004,13 +1398,13 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 		int y = m;
 
 		_wndProjectLabel.setRect(x, y + (btnh - lh) / 2, labelw, lh);
-		_wndProject.setRect(x + labelw + gap, y, right - (x + labelw + gap), edh);
+		_wndProject.setRect(x + labelw + gap, y, fieldWidth(right - (x + labelw + gap)), edh);
 		y += btnh + gap;
 
 		_wndPackageLabel.setRect(x, y + (btnh - lh) / 2, labelw, lh);
 		int addx = right - btnw;
 		int remx = addx - btnw - gap;
-		_wndPackage.setRect(x + labelw + gap, y, remx - gap - (x + labelw + gap), edh);
+		_wndPackage.setRect(x + labelw + gap, y, fieldWidth(remx - gap - (x + labelw + gap)), edh);
 		_wndAdd.setRect(addx, y, btnw, btnh);
 		_wndRemove.setRect(remx, y, btnw, btnh);
 		y += btnh + gap;
@@ -1019,7 +1413,7 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 		int refreshx = right - btnw;
 		int upgx = refreshx - btnw - gap;
 		int searx = upgx - btnw - gap;
-		_wndSearch.setRect(x + labelw + gap, y, searx - gap - (x + labelw + gap), edh);
+		_wndSearch.setRect(x + labelw + gap, y, fieldWidth(searx - gap - (x + labelw + gap)), edh);
 		_wndSearchButton.setRect(searx, y, btnw, btnh);
 		_wndUpgrade.setRect(upgx, y, btnw, btnh);
 		_wndRefresh.setRect(refreshx, y, btnw, btnh);
@@ -1028,20 +1422,27 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 		int bottomy = h - m - btnh;
 		_wndShowAll.setRect(x, bottomy, mTextWidth * 22, btnh);
 		int statusx = x + mTextWidth * 22 + gap;
-		_wndStatus.setRect(statusx, bottomy + (btnh - lh) / 2, right - statusx, lh);
+		_wndStatus.setRect(statusx, bottomy + (btnh - lh) / 2, fieldWidth(right - statusx), lh);
 
+		// A short window just leaves no room for the list, but the controls that are
+		// there still follow the size of the pane.
 		int listy = y;
 		int listh = bottomy - gap - listy;
-		if (listh < mTextHeight * 3)
-			return;
-		_wndList.setRect(x, listy, right - x, listh);
+		int listw = fieldWidth(right - x);
+		_wndList.setRect(x, listy, listw, fieldWidth(listh));
 
 		// The columns follow the width of the window
-		int listw = right - x;
-		_setColumnWidth(0, listw * 26 / 100);
-		_setColumnWidth(1, listw * 14 / 100);
-		_setColumnWidth(2, listw * 14 / 100);
-		_setColumnWidth(3, listw - listw * 54 / 100);
+		_setColumnWidth(0, listw * 24 / 100);
+		_setColumnWidth(1, listw * 12 / 100);
+		_setColumnWidth(2, listw * 12 / 100);
+		_setColumnWidth(3, listw * 12 / 100);
+		_setColumnWidth(4, listw - listw * 60 / 100);
+	}
+
+	// A distance that shrinks to nothing in a small window instead of turning negative
+	static int fieldWidth(int w)
+	{
+		return w > 0 ? w : 0;
 	}
 
 	void _setColumnWidth(int col, int w)
@@ -1077,6 +1478,11 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 		_wndList = null;
 		_wndShowAll = null;
 		_wndStatus = null;
+		if (_tipWnd)
+		{
+			DestroyWindow(_tipWnd);
+			_tipWnd = null;
+		}
 	}
 
 	void setStatus(string text)
@@ -1097,6 +1503,7 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 	{
 		if (!_wndProject)
 			return;
+		_CheckSize();
 		refreshProjects();
 		loadPackages();
 	}
@@ -1157,6 +1564,11 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 
 	void _onSelectProject()
 	{
+		// The hits of a search belong to the project they were found for
+		_searchTerm = null;
+		_searchHits = null;
+		if (_wndSearch)
+			_wndSearch.setText("");
 		loadPackages();
 	}
 
@@ -1165,7 +1577,8 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 		if (!_wndList)
 			return;
 
-		_searchHits = null;
+		// The hits of a search are kept, so that adding one of them keeps the
+		// results of the search on the screen.
 		_packages = null;
 
 		DubProject prj = selectedProject();
@@ -1191,8 +1604,11 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 		DubPackage[] deps = readManifestDependencies(_manifest);
 		string[string] selections = readSelections(dir);
 		foreach (ref dep; deps)
+		{
+			dep.source = kSourceProject;
 			if (auto v = dep.name in selections)
 				dep.resolved = *v;
+		}
 
 		setStatus("Resolving packages ...");
 		DubResult res = runDub(_dubExe, dir, ["describe", "--quiet"]);
@@ -1227,6 +1643,7 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 				if (!declared)
 				{
 					pkg.declared = false;
+					pkg.source = pkg.active ? kSourceDependency : kSourceUnused;
 					_packages ~= pkg;
 				}
 			}
@@ -1234,7 +1651,7 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 			if (!deps.length)
 				setStatus("The manifest of the project has no dependencies.");
 			else
-				setStatus(format("%d dependencies, %d packages in the dependency graph.", deps.length, all.length));
+				setStatus(format("%d packages of the project, %d in its dependency graph.", deps.length, all.length));
 		}
 
 		_packages = deps ~ _packages;
@@ -1245,6 +1662,16 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 	DubPackage[] _rows;
 	DubPackage[] _searchHits;
 
+	// The search term is matched against the name and the description
+	bool matchesSearch(ref DubPackage pkg)
+	{
+		if (!_searchTerm.length)
+			return true;
+		string term = toLower(_searchTerm);
+		return indexOf(toLower(pkg.name), term) >= 0
+			|| indexOf(toLower(pkg.description), term) >= 0;
+	}
+
 	void showPackages()
 	{
 		if (!_wndList)
@@ -1252,15 +1679,18 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 
 		_wndList.SendMessage(LVM_DELETEALLITEMS);
 
+		// The packages of the project stay on the screen while searching online,
+		// the Source column tells the two groups apart.
 		DubPackage[] rows;
-		if (_searchHits.length)
-			rows = _searchHits;
-		else
-			foreach (pkg; _packages)
-				if (_showAll || pkg.declared || pkg.active)
-					rows ~= pkg;
+		foreach (ref pkg; _packages)
+			if ((_showAll || pkg.declared || pkg.active) && matchesSearch(pkg))
+				rows ~= pkg;
 
-		foreach (i, pkg; rows)
+		foreach (ref pkg; _searchHits)
+			if (!hasName(rows, pkg.name))
+				rows ~= pkg;
+
+		foreach (i, ref pkg; rows)
 		{
 			LVITEM lvi;
 			lvi.mask = LVIF_TEXT;
@@ -1269,14 +1699,34 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 			lvi.pszText = _toUTF16z(pkg.name);
 			_wndList.SendItemMessage(LVM_INSERTITEM, lvi);
 
-			_setSubItem(i, 1, pkg.requested);
-			_setSubItem(i, 2, pkg.resolved);
-			_setSubItem(i, 3, pkg.description);
+			_setSubItem(i, 1, pkg.source);
+			_setSubItem(i, 2, pkg.requested);
+			_setSubItem(i, 3, pkg.resolved);
+			_setSubItem(i, 4, pkg.description);
 		}
 		_rows = rows;
 
 		if (_wndRemove)
 			_wndRemove.setEnabled(false);
+	}
+
+	// A package the project uses needs no second row for the version found online
+	static bool hasName(ref DubPackage[] rows, string name)
+	{
+		foreach (ref pkg; rows)
+			if (pkg.name == name)
+				return true;
+		return false;
+	}
+
+	// How many of the rows shown are packages of the project (or found online)
+	int countRows(bool online)
+	{
+		int n = 0;
+		foreach (ref pkg; _rows)
+			if ((pkg.source == kSourceOnline) == online)
+				n++;
+		return n;
 	}
 
 	void _setSubItem(size_t item, int sub, string text)
@@ -1302,8 +1752,18 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 
 	void _onSelectPackage()
 	{
+		DubPackage pkg = selectedPackage();
 		if (_wndRemove)
-			_wndRemove.setEnabled(selectedPackage().declared);
+			_wndRemove.setEnabled(pkg.declared);
+		if (pkg.name.length)
+		{
+			// The list has no tool tip of its own, because its columns already
+			// show a tip for text that is too wide to fit.
+			string ver = pkg.resolved.length ? " " ~ pkg.resolved : "";
+			setStatus(pkg.source == kSourceOnline
+				? format("%s%s is offered by the package registry. Double-click puts its name in the Package field.", pkg.name, ver)
+				: format("%s%s (%s). Double-click opens its manifest.", pkg.name, ver, pkg.source));
+		}
 	}
 
 	/////////////////////////////////////////////////////////////////////////////////
@@ -1311,6 +1771,10 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 
 	void _onRefresh()
 	{
+		_searchTerm = null;
+		_searchHits = null;
+		if (_wndSearch)
+			_wndSearch.setText("");
 		refreshProjects();
 		loadPackages();
 	}
@@ -1331,18 +1795,87 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 			setStatus("Enter the name of the package to add, or select one from the list.");
 			return;
 		}
-
-		setStatus(format("Adding %s ...", name));
-		DubResult res = runDub(_dubExe, dirName(_manifest), ["add", name, "--non-interactive"]);
-		if (!res.ok())
-			setStatus(format("dub add %s failed: %s", name, dubErrorMessage(res)));
-		else
+		if (isDeclared(name))
 		{
-			_wndPackage.setText("");
-			_searchHits = null;
-			setStatus(format("Added %s to %s.", name, baseName(_manifest)));
-			loadPackages();
+			setStatus(format("%s is already a dependency of the project.", name));
+			return;
 		}
+
+		setStatus(format("Looking up %s ...", name));
+		string error;
+		string ver = registryVersion(name, error);
+		if (error.length)
+		{
+			setStatus(format("Searching for %s failed: %s", name, error));
+			return;
+		}
+		if (!ver.length)
+		{
+			setStatus(format("The package registry has no package named %s.", name));
+			return;
+		}
+
+		// "dub add" rewrites the whole manifest, which does not keep the order of
+		// its entries, so the new entry is written into the file by hand.
+		string text, result;
+		try
+			text = cast(string) std.file.read(_manifest);
+		catch (Exception e)
+		{
+			setStatus("Reading " ~ baseName(_manifest) ~ " failed: " ~ e.msg);
+			return;
+		}
+
+		bool added = _manifest.endsWith(".sdl") ? addSdlDependency(text, name, ver, result)
+													: addJsonDependency(text, name, ver, result);
+		if (added)
+		{
+			try
+				std.file.write(_manifest, result);
+			catch (Exception e)
+			{
+				setStatus("Writing " ~ baseName(_manifest) ~ " failed: " ~ e.msg);
+				return;
+			}
+		}
+		else // a manifest that cannot be edited by hand is left to dub
+		{
+			setStatus(format("Adding %s ...", name));
+			DubResult res = runDub(_dubExe, dirName(_manifest), ["add", name]);
+			if (!res.ok())
+			{
+				setStatus(format("dub add %s failed: %s", name, dubErrorMessage(res)));
+				return;
+			}
+		}
+
+		_wndPackage.setText("");
+		setStatus(format("Added %s %s to %s.", name, ver, baseName(_manifest)));
+		loadPackages(); // dub describe resolves the new dependency
+	}
+
+	// Whether the manifest already names this package
+	bool isDeclared(string name)
+	{
+		foreach (ref pkg; _packages)
+			if (pkg.declared && pkg.name == name)
+				return true;
+		return false;
+	}
+
+	// The version "dub add" would write for a package of the registry
+	string registryVersion(string name, out string error)
+	{
+		DubResult res = runDub(_dubExe, null, ["search", name]);
+		if (!res.ok())
+		{
+			error = dubErrorMessage(res);
+			return null;
+		}
+		foreach (ref pkg; readDubSearch(res))
+			if (pkg.name == name)
+				return pkg.resolved.length ? "~>" ~ pkg.resolved : "*";
+		return null;
 	}
 
 	void _onRemove()
@@ -1371,11 +1904,11 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 		string text, result;
 		try
 			text = cast(string) std.file.read(_manifest);
-			catch (Exception e)
-			{
-				setStatus("Reading " ~ baseName(_manifest) ~ " failed: " ~ e.msg);
-				return;
-			}
+		catch (Exception e)
+		{
+			setStatus("Reading " ~ baseName(_manifest) ~ " failed: " ~ e.msg);
+			return;
+		}
 
 		bool removed = _manifest.endsWith(".sdl") ? removeSdlDependency(text, pkg.name, result)
 													: removeJsonDependency(text, pkg.name, result);
@@ -1387,11 +1920,11 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 
 		try
 			std.file.write(_manifest, result);
-			catch (Exception e)
-			{
-				setStatus("Writing " ~ baseName(_manifest) ~ " failed: " ~ e.msg);
-				return;
-			}
+		catch (Exception e)
+		{
+			setStatus("Writing " ~ baseName(_manifest) ~ " failed: " ~ e.msg);
+			return;
+		}
 
 		setStatus(format("Removed %s from %s.", pkg.name, baseName(_manifest)));
 		loadPackages();
@@ -1400,9 +1933,13 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 	void _onSearch()
 	{
 		string term = strip(_wndSearch.getText());
+		_searchTerm = term;
 		if (!term.length)
 		{
-			setStatus("Enter a term to search the package registry for.");
+			_searchHits = null;
+			showPackages();
+			setStatus("The search field filters the list below by name and description. "
+				~ "Press Search to query the package registry for the term.");
 			return;
 		}
 
@@ -1414,11 +1951,21 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 			setStatus(format("dub search %s failed: %s", term, dubErrorMessage(res)));
 		}
 		else
-		{
 			_searchHits = readDubSearch(res);
-			setStatus(format("%d packages found for %s.", _searchHits.length, term));
-		}
 		showPackages();
+		if (_searchHits.length)
+			setStatus(format("%d packages of the project match %s, %d found online.",
+				countRows(false), term, countRows(true)));
+	}
+
+	// Typing in the search field filters the packages of the project by name and
+	// description, without waiting for the registry to be queried
+	void _onFilter()
+	{
+		_searchTerm = strip(_wndSearch.getText());
+		showPackages();
+		if (_searchTerm.length)
+			setStatus(format("%d packages of the project match %s.", countRows(false), _searchTerm));
 	}
 
 	void _onUpgrade()
@@ -1430,7 +1977,7 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 		}
 
 		setStatus("Upgrading dependencies ...");
-		DubResult res = runDub(_dubExe, dirName(_manifest), ["upgrade", "--non-interactive"]);
+		DubResult res = runDub(_dubExe, dirName(_manifest), ["upgrade"]);
 		if (!res.ok())
 			setStatus("dub upgrade failed: " ~ dubErrorMessage(res));
 		else
@@ -1443,6 +1990,15 @@ class DubWindowPane : DisposingComObject, IVsWindowPane
 	{
 		DubPackage pkg = selectedPackage();
 		string dir = pkg.path;
+		if (!dir.length && pkg.source == kSourceOnline)
+		{
+			// A package found online has no directory on this machine
+			if (_wndPackage)
+				_wndPackage.setText(pkg.name);
+			setStatus(format("%s is not used by the project. Press Add to add it to %s.",
+				pkg.name, _manifest.length ? baseName(_manifest) : "the manifest"));
+			return;
+		}
 		if (!dir.length)
 			dir = dirName(_manifest);
 		if (!dir.length)
