@@ -49,6 +49,12 @@
         <Group guid="g_commandSetCLSID" id="IDG_VD_DEBUG" priority="0x0006">
             <Parent guid="g_packageCLSID" id="IDM_VISUALD"/>
         </Group>
+        <!-- Group on the solution node context menu.  The shell does not attach
+             IDG_VS_CTXT_SOLUTION_SAVE to IDM_VS_CTXT_SOLNNODE, so this package owns a
+             group to get a well defined slot in that menu. -->
+        <Group guid="g_commandSetCLSID" id="IDG_VD_SOLNNODE" priority="0x0890">
+            <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_SOLNNODE"/>
+        </Group>
     </Groups>
     
     <Buttons>
@@ -197,6 +203,16 @@
                 <LocCanonicalName>CompileAndDisasm</LocCanonicalName>
             </Strings>
         </Button>
+        <Button guid="g_commandSetCLSID" id="CmdShowDisasm" priority="0xF300" type="Button">
+            <Parent guid="g_commandSetCLSID" id="IDG_VD_BUILD"/>
+            <Strings>
+                <ButtonText>Open Disasm Window</ButtonText>
+                <MenuText>Open &amp;Disasm Window</MenuText>
+                <ToolTipText>Open Window from Compile and Disassemble</ToolTipText>
+                <CanonicalName>OpenDisasmWindow</CanonicalName>
+                <LocCanonicalName>OpenDisasmWindow</LocCanonicalName>
+            </Strings>
+        </Button>
         <Button guid="g_commandSetCLSID" id="CmdDustMite" priority="0xF300" type="Button">
             <Parent guid="g_commandSetCLSID" id="IDG_VD_BUILD"/>
             <Strings>
@@ -256,6 +272,16 @@
                 <ToolTipText>Open Visual D Website</ToolTipText>
                 <CanonicalName>OpenWebsite</CanonicalName>
                 <LocCanonicalName>OpenWebsite</LocCanonicalName>
+            </Strings>
+        </Button>
+        <Button guid="g_commandSetCLSID" id="CmdStartCtfeDebug" priority="0xF000" type="Button">
+            <Parent guid="g_commandSetCLSID" id="IDG_VD_DEBUG"/>
+            <Strings>
+                <ButtonText>Start CTFE Debugger</ButtonText>
+                <MenuText>Start &amp;CTFE Debugger</MenuText>
+                <ToolTipText>Debug the active D source file while it is interpreted at compile time (CTFE)</ToolTipText>
+                <CanonicalName>StartCtfeDebug</CanonicalName>
+                <LocCanonicalName>StartCtfeDebug</LocCanonicalName>
             </Strings>
         </Button>
         <Button guid="g_commandSetCLSID" id="CmdStepOverForeach" priority="0xF100" type="Button">
@@ -326,6 +352,41 @@
         </Strings>
       </Button>
 
+      <Button guid="g_commandSetCLSID" id="CmdDubPackages" priority="0x0110" type="Button">
+        <Icon guid="guidImageList" id="bmpidPackage"/>
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <Strings>
+          <ButtonText>Manage Dub Packages</ButtonText>
+          <MenuText>Dub Packages...</MenuText>
+          <ToolTipText>Show package dependencies of the selected project</ToolTipText>
+          <CanonicalName>DubPackages</CanonicalName>
+          <LocCanonicalName>DubPackages</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <Button guid="g_commandSetCLSID" id="CmdConvertVcxproj" priority="0x0100" type="Button">
+        <Icon guid="guidImageList" id="bmpidPackage"/>
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <Strings>
+          <ButtonText>Convert Project to .vcxproj...</ButtonText>
+          <CanonicalName>ConvertToVcxproj</CanonicalName>
+          <LocCanonicalName>ConvertToVcxproj</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <Button guid="g_commandSetCLSID" id="CmdConvertAllVcxproj" priority="0x0110" type="Button">
+        <Icon guid="guidImageList" id="bmpidPackage"/>
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <Strings>
+          <ButtonText>Convert All Projects to .vcxproj...</ButtonText>
+          <CanonicalName>ConvertAllToVcxproj</CanonicalName>
+          <LocCanonicalName>ConvertAllToVcxproj</LocCanonicalName>
+        </Strings>
+      </Button>
+
       <!--
         <Button guid="g_commandSetCLSID" id="id01" priority="0" type="Button"> <Parent guid="g_commandSetCLSID" id="IDG_TESTBMP"/> <Icon guid="guidVsShellIcons" id="151"/> <Strings><ButtonText>Bmp 151</ButtonText></Strings> </Button>
         <Button guid="g_commandSetCLSID" id="id02" priority="0" type="Button"> <Parent guid="g_commandSetCLSID" id="IDG_TESTBMP"/> <Icon guid="guidVsShellIcons" id="152"/> <Strings><ButtonText>Bmp 152</ButtonText></Strings> </Button>
@@ -391,6 +452,26 @@
       <Parent guid="guidSHLMainMenu" id="IDG_VS_CTXT_PROJECT_BUILDDEPENDENCIES"/>
     </CommandPlacement>
 
+    <!-- CmdDubPackages -->
+    <CommandPlacement guid="g_commandSetCLSID" id="CmdDubPackages" priority="0x0310">
+      <Parent guid="guidSHLMainMenu" id="IDG_VS_CTXT_PROJECT_BUILDDEPENDENCIES"/>
+    </CommandPlacement>
+
+    <!-- CmdDubPackages: D menu -->
+    <CommandPlacement guid="g_commandSetCLSID" id="CmdDubPackages" priority="0xF200">
+      <Parent guid="g_commandSetCLSID" id="IDG_VD_BUILD"/>
+    </CommandPlacement>
+
+    <!-- CmdConvertVcxproj -->
+    <CommandPlacement guid="g_commandSetCLSID" id="CmdConvertVcxproj" priority="0x0300">
+      <Parent guid="guidSHLMainMenu" id="IDG_VS_CTXT_PROJECT_UNLOADRELOAD"/>
+    </CommandPlacement>
+
+    <!-- CmdConvertAllVcxproj: solution node context menu, above "Properties" -->
+    <CommandPlacement guid="g_commandSetCLSID" id="CmdConvertAllVcxproj" priority="0x0400">
+      <Parent guid="g_commandSetCLSID" id="IDG_VD_SOLNNODE"/>
+    </CommandPlacement>
+
   </CommandPlacements>
   
   <!--
@@ -420,6 +501,7 @@
       <IDSymbol name="IDG_VD_OUTLINE"    value="0x0105" />
       <IDSymbol name="IDG_VD_INTELLISENSE" value="0x0106" />
       <IDSymbol name="IDG_VD_DEBUG"      value="0x0107" />
+      <IDSymbol name="IDG_VD_SOLNNODE"   value="0x0108" />
 
       <!--
       <IDSymbol name="IDG_TESTBMP"       value="0x0106" />

@@ -27,6 +27,7 @@ import visuald.intellisense;
 import visuald.searchsymbol;
 import visuald.expansionprovider;
 import visuald.dlangsvc;
+import visuald.dubwindow;
 import visuald.winctrl;
 import visuald.tokenreplace;
 import visuald.cppwizard;
@@ -38,7 +39,6 @@ import visuald.lexutil;
 import vdc.lexer;
 
 import sdk.port.vsi;
-import sdk.vsi.dte80a : Documents;
 import sdk.vsi.textmgr;
 import sdk.vsi.textmgr2;
 import sdk.vsi.textmgr120;
@@ -569,6 +569,9 @@ version(tip)
 			CHierNode node = searchNode(cfg.GetProject().GetRootNode(), delegate (CHierNode n) { return n.GetCanonicalName() == docName; });
 			pFile = cast(CFileNode) node;
 			assert(pFile);
+			// add the import paths and version identifiers of the dub dependencies, so that
+			// the compiler can find the sources of the packages (cached, see addDubCompileFlags)
+			addDubCompileFlags(cfg, cfg.GetProjectOptions().compiler, addopt);
 		}
 		else
 		{
@@ -601,20 +604,9 @@ version(tip)
 		bool eval = rdmd && selText.length;
 		if(!eval)
 		{
-			//if(!pFile || saveTextBuffer(fname) != S_OK)
-			//	return returnError(E_FAIL);
-			//mCodeWinMgr.mSource.OnBufferSave(null); // save current modification position
-
-			if (auto dte = GetDTE())
-			{
-				scope(exit) release(dte);
-				Documents docs;
-				if (dte.get_Documents(&docs) == S_OK)
-				{
-					docs.SaveAll();
-					docs.Release();
-				}
-			}
+			string[] unsaved = saveModifiedDocuments();
+			if (canFind(unsaved, fname))
+				return S_FALSE;
 		}
 
 		auto symdebug = cfg.GetProjectOptions().symdebug;

@@ -11,6 +11,34 @@
     </AvailableItemName>
   </ItemGroup>
 
+  <!-- The "Fast Up To Date Check" of the VC project system compares timestamps only: of the
+       project and its imports, of the files recorded in the *.tlog logs, and of any
+       UpToDateCheckInput items. The compiler a project is built with is selected in
+       Tools->Options and is kept in the registry, so switching DMD/LDC/GDC changes no file
+       timestamp and goes unnoticed: the check reports the project up to date, msbuild never
+       runs, and dbuild never gets a chance to compare the compiler stamped into the compile
+       tlog (see dbuild/CompileD.cs).
+       A stamp file per compiler closes the gap. The IDE touches it when the settings of that
+       compiler change, msbuild rewrites it on every build, and it is registered below as an
+       input to the check. Note that the check ignores inputs that do not exist, and that the
+       Visual D package is not loaded for a "devenv.exe /build" command line build: such a
+       build only sees the stamp file written by the IDE, so a compiler switched by editing
+       the registry directly is noticed once the settings have been saved in the IDE. -->
+  <PropertyGroup Condition="'$(DCompiler)' != 'None'">
+    <DCompilerExe Condition="'$(DCompiler)' == 'LDC'">$(LDCBinDir)ldmd2.exe</DCompilerExe>
+    <DCompilerExe Condition="'$(DCompiler)' != 'LDC'">$(DMDBinDir)dmd.exe</DCompilerExe>
+    <!-- Set DCompilerSettingsStamp to keep the stamp somewhere else. -->
+    <DCompilerSettingsStamp Condition="'$(DCompilerSettingsStamp)' == ''">$(LOCALAPPDATA)\VisualD\compiler_$([System.String]::Copy('$(DCompiler)').ToLowerInvariant()).stamp</DCompilerSettingsStamp>
+    <DCompilerStampDir Condition="'$(DCompilerStampDir)' == ''">$([System.IO.Path]::GetDirectoryName('$(DCompilerSettingsStamp)'))</DCompilerStampDir>
+  </PropertyGroup>
+
+  <!-- Keep the stamp out of the intermediate directory - an input there makes the check fail
+       on every build. The compiler executable is registered as an input as well. -->
+  <ItemGroup Condition="'$(DCompiler)' != 'None' and '@(DCompile)' != ''">
+    <UpToDateCheckInput Include="$(DCompilerSettingsStamp)" Condition="Exists('$(DCompilerSettingsStamp)')" />
+    <UpToDateCheckInput Include="$(DCompilerExe)" Condition="Exists('$(DCompilerExe)')" />
+  </ItemGroup>
+
   <PropertyGroup>
     <DbuildCompileDDLLPath Condition="'$(DbuildCompileDDLLPath)' == ''">$(MSBuildThisFileDirectory)dbuild.$(DBuildVersion).dll</DbuildCompileDDLLPath>
     <!-- using Microsoft.Build.CPPTasks.Common.Base.dll doesn't work because it does not mix with the non-base-version ? -->
@@ -23,6 +51,7 @@
   
   <UsingTask TaskName="dbuild.CompileD" AssemblyFile="$(DbuildCompileDDLLPath)" />
   <UsingTask TaskName="dbuild.MultiToolTaskVisualD" AssemblyFile="$(DbuildCompileDDLLPath)" />
+  <UsingTask TaskName="dbuild.MergeJSONFiles" AssemblyFile="$(DbuildCompileDDLLPath)" />
 
   <UsingTask TaskName="SetEnvironmentVariable" TaskFactory="CodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.v12.0.dll">
     <ParameterGroup>
@@ -205,6 +234,10 @@
 			%(DCompile.BoundsCheck)
 			%(DCompile.PerformSyntaxCheckOnly)
 
+			%(DCompile.DComputeTargets)
+			%(DCompile.DComputeFilePrefix)
+			%(DCompile.EmbedDCompute)
+
 			%(DCompile.BetterC)
 			%(DCompile._CppStandard)
 			%(DCompile.DIP25)
@@ -276,6 +309,28 @@
       </DCompile>
     </ItemGroup>
 
+    <!-- Every compilation unit invokes the compiler with the JSON file configured for the project,
+         so each invocation replaces the browse information written by the previous one. Give the
+         units their own files if the project builds more than one; "_mergeJSONFiles" combines them
+         into the configured file again. -->
+    <ItemGroup Condition="@(DCompile->Metadata('SanitizedObjectFileName')->Distinct()->Count()) &gt; 1">
+      <DCompile Update="@(DCompile)" Condition="'%(DCompile.JSONFile)' != ''">
+        <_JSONFileMerged>%(DCompile.JSONFile)</_JSONFileMerged>
+      </DCompile>
+      <DCompile Update="@(DCompile)" Condition="'%(DCompile._JSONFileMerged)' != ''">
+        <_JSONFileDir>$([System.IO.Path]::GetDirectoryName('%(DCompile.JSONFile)'))</_JSONFileDir>
+        <_JSONFileName>$([System.IO.Path]::GetFileNameWithoutExtension('%(DCompile.JSONFile)'))</_JSONFileName>
+        <_JSONFileExt>$([System.IO.Path]::GetExtension('%(DCompile.JSONFile)'))</_JSONFileExt>
+      </DCompile>
+      <DCompile Update="@(DCompile)" Condition="'%(DCompile._JSONFileMerged)' != '' and '%(DCompile._JSONFileDir)' == ''">
+        <JSONFile>%(DCompile._JSONFileName)_%(DCompile.CompileUnit)%(DCompile._JSONFileExt)</JSONFile>
+      </DCompile>
+      <DCompile Update="@(DCompile)" Condition="'%(DCompile._JSONFileMerged)' != '' and '%(DCompile._JSONFileDir)' != ''">
+        <JSONFile>%(DCompile._JSONFileDir)\%(DCompile._JSONFileName)_%(DCompile.CompileUnit)%(DCompile._JSONFileExt)</JSONFile>
+      </DCompile>
+    </ItemGroup>
+    <Message Condition="$(DCompileDebugTracking)" Text="JSONFile='%(DCompile.JSONFile)'" Importance="high" />
+
   </Target>
 
   <!-- generate tlog files into separate folder -->
@@ -310,6 +365,22 @@
     <Message Condition="$(DCompileDebugTracking)" Text="DestFiles=@(TLogFiles->'%(DestFile)')" Importance="high" />
     <Copy SourceFiles="@(TLogFiles)"
           DestinationFiles="@(TLogFiles->'%(DestFile)')" />
+  </Target>
+
+  <!-- Write the browse information of all compilation units to the JSON file configured for the
+       project (see "_sanitizeOptions"), so the Object Browser sees the modules of every unit. -->
+  <Target Name="_mergeJSONFiles" AfterTargets="_DMD" Condition="'@(DCompile)' != ''">
+    <dbuild.MergeJSONFiles DCompileItems="@(DCompile)" DebugTracking="$(DCompileDebugTracking)" />
+  </Target>
+
+  <!-- Rewrite the compiler stamp after each build. Its timestamp is that of the compiler
+       executable, not "now": a stamp newer than the build outputs would make the fast up to
+       date check fail on every following build. -->
+  <Target Name="_writeCompilerStamp" Condition="'$(DCompilerSettingsStamp)' != '' and Exists('$(DCompilerExe)')"
+          AfterTargets="PrepareForBuild">
+    <MakeDir Directories="$(DCompilerStampDir)" Condition="!Exists('$(DCompilerStampDir)')" />
+    <Touch Time="$([System.IO.File]::GetLastWriteTime('$(DCompilerExe)').ToString('o'))"
+           AlwaysCreate="true" Files="$(DCompilerSettingsStamp)" />
   </Target>
 
   <!-- no Inputs/Outputs to avoid skipping build if only an included file changes -->
@@ -401,7 +472,11 @@
               DebugMixin="%(DCompile.DebugMixin)"
               BoundsCheck="%(DCompile.BoundsCheck)"
               PerformSyntaxCheckOnly="%(DCompile.PerformSyntaxCheckOnly)"
-              
+
+              DComputeTargets="%(DCompile.DComputeTargets)"
+              DComputeFilePrefix="%(DCompile.DComputeFilePrefix)"
+              EmbedDCompute="%(DCompile.EmbedDCompute)"
+
               BetterC="%(DCompile.BetterC)"
               CppStandard="%(DCompile._CppStandard)"
               DIP25="%(DCompile.DIP25)"
@@ -544,7 +619,8 @@
       <Link>
         <AdditionalLibraryDirectories Condition="'$(Platform)' == 'Win32'">$(LDCInstallDir)\lib32;%(Link.AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
         <AdditionalLibraryDirectories Condition="'$(Platform)' == 'x64'">$(LDCInstallDir)\lib64;%(Link.AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-        <AdditionalLibraryDirectories Condition="'$(Platform)' == 'ARM64'">$(LDCInstallDir)\libarm64;%(Link.AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+        <AdditionalLibraryDirectories Condition="'$(Platform)' == 'ARM64' and Exists('$(LDCInstallDir)\libarm64')">$(LDCInstallDir)\libarm64;%(Link.AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+        <AdditionalLibraryDirectories Condition="'$(Platform)' == 'ARM64' and Exists('$(LDCInstallDir)\lib-windows-arm64')">$(LDCInstallDir)\lib-windows-arm64;%(Link.AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
         <AdditionalDependencies>$(DRuntimeLibs);$(CRuntimeLibs);%(Link.AdditionalDependencies)</AdditionalDependencies>
       </Link>
     </ItemGroup>
@@ -562,4 +638,6 @@
           DependsOnTargets="$(BeforeLinkTargets);$(ComputeLinkInputsTargets);ComputeManifestInputsTargets;ManifestResourceCompile;PrepareResourceNames;MakeDirsForLink;DoLinkOutputFilesMatch;PreLinkEvent;$(PatchLinkInputTargets);Link;Versioned_ComputeLinkImportLibraryOutputsForClean;$(AfterLinkTargets)"
           Condition="'$(LinkCompiled)' == 'true'">
   </Target>
+
+  <Import Project="$(MSBuildThisFileDirectory)dub.targets" Condition="Exists('$(MSBuildThisFileDirectory)dub.targets')" />
 </Project>

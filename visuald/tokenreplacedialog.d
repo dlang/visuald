@@ -35,8 +35,15 @@ import stdext.array;
 private IVsWindowFrame sWindowFrame;
 private	TokenReplacePane sSearchPane;
 
+// The pane window is kept flush with its parent, because that window belongs to the
+// shell and is not painted with the current color scheme: a margin there could show
+// through as a light border. All the space around the controls is added by the
+// background window, which is ours and is themed.
 const int  kPaneMargin = 0;
-const int  kBackMargin = 4;
+const int  kBackMargin = 12; // margin around the controls
+const int  kRowSpacing = 6;  // vertical gap between control rows
+const int  kButtonGap  = 8;  // gap between the fields and the button column
+const int  kOptionGap  = 4;  // horizontal gap between the check box options
 
 bool showTokenReplaceWindow(bool replace)
 {
@@ -135,11 +142,15 @@ class TokenReplacePane : DisposingComObject, IVsWindowPane
 		mixin(LogCallMix2);
 
 		_wndParent = new Window(hwndParent);
+		_wndParent.watchSize(&TokenReplacePane._OnParentResize);
 		_wndBack = new TokenReplaceWindowBack(_wndParent, this);
 
 		BOOL fHandled;
 		_OnInitDialog(WM_INITDIALOG, 0, 0, fHandled);
 		_CheckSize();
+		RECT r;
+		_wndBack.GetClientRect(&r);
+		_layoutViews(r.right - r.left, r.bottom - r.top);
 
 		_wndBack.setVisible(true);
 		return S_OK;
@@ -147,8 +158,8 @@ class TokenReplacePane : DisposingComObject, IVsWindowPane
 	HRESULT GetDefaultSize(/+[out]+/ SIZE *psize)
 	{
 		mixin(LogCallMix2);
-		psize.cx = 300;
-		psize.cy = 200;
+		psize.cx = scaleSystemPixels(560);
+		psize.cy = scaleSystemPixels(320);
 		return S_OK;
 	}
 	HRESULT ClosePane()
@@ -171,10 +182,10 @@ class TokenReplacePane : DisposingComObject, IVsWindowPane
 			_wndMatchBraces = null;
 			_wndIncComment = null;
 			_wndReplaceCase = null;
-			_wndDirectionUp = null;
 			_wndLookInLabel = null;
 			_wndLookIn = null;
 			_wndNext = null;
+			_wndPrev = null;
 			_wndReplace = null;
 			_wndReplaceAll = null;
 			_wndClose = null;
@@ -235,10 +246,10 @@ private:
 	CheckBox      _wndMatchBraces;
 	CheckBox      _wndIncComment;
 	CheckBox      _wndReplaceCase;
-	CheckBox      _wndDirectionUp;
 	Label         _wndLookInLabel;
 	ComboBox      _wndLookIn;
 	Button        _wndNext;
+	Button        _wndPrev;
 	Button        _wndReplace;
 	Button        _wndReplaceAll;
 	Button        _wndClose;
@@ -287,8 +298,10 @@ private:
 					sWindowFrame.Hide();
 					return 0;
 				case IDC_FINDNEXT:
-					return _OnFindNext();
-					
+					return _DoFindNext(false);
+				case IDC_FINDPREV:
+					return _DoFindNext(true);
+
 				case IDC_REPLACE:
 					return _OnReplace();
 				case IDC_REPLACEALL:
@@ -330,33 +343,55 @@ private:
 
 		_wndFindLabel   = new Label(_wndBack, "Fi&nd what:", -1);
 		_wndFindText    = new MultiLineText(_wndBack, "", IDC_FINDTEXT);
+		_wndNext        = new Button(_wndBack, "&Find Next", IDC_FINDNEXT);
+		_wndPrev        = new Button(_wndBack, "Find &Previous", IDC_FINDPREV);
 		_wndReplaceLabel = new Label(_wndBack, "Re&place with:", -1);
 		_wndReplaceText = new MultiLineText(_wndBack, "", IDC_REPLACETEXT);
-		_wndMatchCase   = new CheckBox(_wndBack, "Match &case", IDC_FINDMATCHCASE);
-		_wndMatchBraces = new CheckBox(_wndBack, "Match &braces", IDC_FINDMATCHBRACES);
-		_wndIncComment  = new CheckBox(_wndBack, "&Include preceding spaces and comments", IDC_FINDINCCOMMENT);
-		_wndDirectionUp = new CheckBox(_wndBack, "Search &up", IDC_FINDDIRECTION);
-		_wndReplaceCase = new CheckBox(_wndBack, "&Keep Case", IDC_REPLACECASE);
+		_wndReplace     = new Button(_wndBack, "&Replace", IDC_REPLACE);
+		_wndReplaceAll  = new Button(_wndBack, "Replace &All", IDC_REPLACEALL);
 		_wndLookInLabel = new Label(_wndBack, "&Look in:", -1);
 		_wndLookIn      = new ComboBox(_wndBack, [ "Current Document", "Current Selection"
 			/*, "Current Project", "Current Solution"*/ ], false, IDC_FINDLOOKIN);
-		_wndNext        = new Button(_wndBack, "&Find Next", IDC_FINDNEXT);
-		_wndReplace     = new Button(_wndBack, "&Replace", IDC_REPLACE);
-		_wndReplaceAll  = new Button(_wndBack, "Replace &All", IDC_REPLACEALL);
+		_wndMatchCase   = new CheckBox(_wndBack, "Match &case", IDC_FINDMATCHCASE);
+		_wndMatchBraces = new CheckBox(_wndBack, "Match &braces", IDC_FINDMATCHBRACES);
+		_wndIncComment  = new CheckBox(_wndBack, "&Include preceding spaces and comments", IDC_FINDINCCOMMENT);
+		_wndReplaceCase = new CheckBox(_wndBack, "&Keep Case", IDC_REPLACECASE);
 		_wndClose       = new Button(_wndBack, "Close", IDC_FINDCLOSE);
-		
+
 		_wndMatchCase  .AddWindowStyle(WS_TABSTOP);
 		_wndMatchBraces.AddWindowStyle(WS_TABSTOP);
 		_wndIncComment .AddWindowStyle(WS_TABSTOP);
-		_wndDirectionUp.AddWindowStyle(WS_TABSTOP);
-		
+
+		_createTips();
+
+		_wndBack.applyTheme();
+
 		_ReadStateFromRegistry();
-		
+
 		RECT r;
 		_wndBack.GetClientRect(&r);
 		_layoutViews(r.right - r.left, r.bottom - r.top);
 		// _InitializeToolbar();
 		return S_OK;
+	}
+
+	// The hints shown while the mouse rests on one of the controls
+	void _createTips()
+	{
+		_wndFindText.setTip("A sequence of D tokens to search for.\n" ~
+			"$NAME captures any sequence of tokens, $_identNAME an identifier, $_exprNAME a brace matched expression.");
+		_wndNext.setTip("Selects the next match after the caret, or the first one in the document if there is none.");
+		_wndPrev.setTip("Selects the last match before the selection.");
+		_wndReplaceText.setTip("The text to put in place of a match.\n" ~
+			"Each $ token of the search text is replaced by what it captured, $* by the whole match.");
+		_wndReplace.setTip("Replaces the selection if it matches the search text exactly, and selects the next match.");
+		_wndReplaceAll.setTip("Replaces every match of the search text, in the whole document or in the selection.");
+		_wndLookIn.setTip("The part of the document that Replace All changes.");
+		_wndMatchCase.setTip("Distinguish upper and lower case when matching identifiers.");
+		_wndMatchBraces.setTip("A captured sequence must have its parentheses and braces balanced, so that it does not " ~
+			"run past the end of the construct it belongs to.");
+		_wndIncComment.setTip("The whitespace and comments in front of a match are replaced along with it.");
+		_wndClose.setTip("Hides the window.");
 	}
 
 	LRESULT _OnDestroy(UINT uiMsg, WPARAM wParam, LPARAM lParam, ref BOOL fHandled)
@@ -398,48 +433,109 @@ private:
 							 r.right - r.left - 2*kPaneMargin, r.bottom - r.top - 2*kPaneMargin);
 	}
 
+	// Called for each size change of the parent window, through a subclass procedure.
+	// Resizing the pane window here lays out the controls while the tool window is
+	// dragged, instead of only when the shell gets round to polling the pane.
+	extern(D) void _OnParentResize()
+	{
+		_CheckSize();
+	}
+
 	// Adjust child control sizes
 	void _layoutViews(int cw, int ch)
 	{
-		int top = kBackMargin; // kToolBarAtTop ? kToolBarHeight : 1;
-		int bot = ch - kBackMargin;
+		if(!_wndFindText)
+			return;
+
+		// The metrics below are written for 96 dpi, while the window is sized in
+		// physical pixels and the font is scaled for the display
+		HWND hwndBack = _wndBack.hwnd;
+		int margin = scalePixels(hwndBack, kBackMargin); // kToolBarAtTop ? kToolBarHeight : 1;
 		int lineh = mTextHeight;
-		int combh = mTextHeight + 4;
-		int lblspacing = 1;
-		int spacing = 3;
-		int btnw = mTextWidth * 10;
-		int btnh = mTextHeight + 6;
-		int x = kBackMargin;
-		int w = cw - 2 * kBackMargin;
-		_wndReplaceAll  .setRect(x + w - btnw,                  bot - btnh, btnw, btnh);
-		_wndReplace     .setRect(x + w - btnw - spacing - btnw, bot - btnh, btnw, btnh);
-		bot -= btnh + spacing;
-		_wndClose       .setRect(x + w - btnw,                  bot - btnh, btnw, btnh);
-		_wndNext        .setRect(x + w - btnw - spacing - btnw, bot - btnh, btnw, btnh);
-		bot -= btnh + spacing + spacing;
-		
-		_wndLookIn      .setRect(x, bot - combh, w, combh); bot -= combh + lblspacing;
-		_wndLookInLabel .setRect(x, bot - lineh, w, lineh); bot -= lineh + spacing;
+		int pad = scalePixels(hwndBack, 4); // extra height of the fields and the buttons
+		int combh = mTextHeight + pad;
+		int spacing = scalePixels(hwndBack, kRowSpacing);
+		int btnGap = scalePixels(hwndBack, kButtonGap);
+		int optionGap = scalePixels(hwndBack, kOptionGap);
+		int btnh = mTextHeight + pad;
+		if(cw < mTextWidth * 30 || ch < 3 * lineh + combh)
+			return;  // window not sized yet
+
+		// Wide enough for the widest button caption, such as "Find Previous"
+		int btnw = max(mTextWidth * 14, scalePixels(hwndBack, 75));
+		foreach(btn; [ _wndNext, _wndPrev, _wndReplace, _wndReplaceAll, _wndClose ])
+			btnw = max(btnw, cast(int)btn.getTextWidth(btn.GetWindowText()) + 2 * mTextWidth);
+
+		int x = margin;
+		int btnx = max(cw - margin - btnw, x + mTextWidth * 10);
+		int w = btnx - btnGap - x;
+
+		// options laid out left to right, like the Find/Replace dialog
+		int checkboxWidth(Widget wdg)
+		{
+			return cast(int)wdg.getTextWidth(wdg.GetWindowText()) + mTextWidth * 3;
+		}
+		Widget[] boxes = [ _wndMatchCase, _wndMatchBraces, _wndIncComment ];
+		int[] boxX, boxY, boxW;
+		int bx = 0, by = 0, nrows = 1;
+		foreach(cb; boxes)
+		{
+			int cbw = checkboxWidth(cb);
+			if(cbw > w)
+				cbw = w;  // a long option must not reach into the button column
+			if(bx > 0 && bx + cbw > w)
+			{
+				bx = 0;
+				by += lineh;
+				nrows++;
+			}
+			boxX ~= bx; boxY ~= by; boxW ~= cbw;
+			bx += cbw + optionGap + mTextWidth;
+		}
+
+		// the two multi line fields share the space left by the fixed rows
+		int fields = ch - 2 * margin - (2 * lineh + combh + nrows * lineh) - (4 + nrows) * spacing;
+		int minh = 2 * btnh + (btnh - lineh)/2 - lineh; // space for the two buttons of a group
+		if(fields < 2 * minh)
+			return; // Not enough room for both fields: keep the last usable layout
+		int h1 = max(minh, fields / 2);
+		int h2 = max(minh, fields - h1);
+
+		int top = margin;
+		int btny = top - (btnh - lineh)/2;
+		_wndFindLabel.setRect(x, top, w, lineh);
+		_wndNext.setRect(btnx, btny, btnw, btnh);
+		top += lineh + spacing;
+
+		_wndFindText.setRect(x, top, w, h1);
+		_wndPrev.setRect(btnx, btny + btnh + spacing, btnw, btnh);
+		top += h1 + spacing;
+
+		btny = top - (btnh - lineh)/2;
+		_wndReplaceLabel.setRect(x, top, w, lineh);
+		_wndReplace.setRect(btnx, btny, btnw, btnh);
+		top += lineh + spacing;
+
+		_wndReplaceText.setRect(x, top, w, h2);
+		_wndReplaceAll.setRect(btnx, btny + btnh + spacing, btnw, btnh);
+		top += h2 + spacing;
+
+		int lblw = mTextWidth * 10;
+		_wndLookInLabel.setRect(x, top + (combh - lineh)/2, lblw, lineh);
+		_wndLookIn.setRect(x + lblw, top, w - lblw, combh);
+		top += combh + spacing;
+
+		foreach(i, cb; boxes)
+			cb.setRect(x + boxX[i], top + boxY[i], boxW[i], lineh);
+		_wndClose.setRect(btnx, top + by + (lineh - btnh)/2, btnw, btnh);
 version(none)
 {
-		_wndReplaceCase .setRect(x, bot - lineh, w, lineh); bot -= lineh + spacing;
+		_wndReplaceCase .setRect(x, top + nrows * lineh, w, lineh);
 }
 else
 {
 		_wndReplaceCase.setVisible(false);
-}
-		int cbw = mTextWidth * 15;
-
-		_wndDirectionUp .setRect(x + cbw, bot - lineh, w - cbw, lineh); // bot -= lineh + spacing;
-		_wndMatchBraces .setRect(x,       bot - lineh,     cbw, lineh); bot -= lineh + spacing;
-		_wndIncComment  .setRect(x + cbw, bot - lineh, w - cbw, lineh); // bot -= lineh + spacing;
-		_wndMatchCase   .setRect(x,       bot - lineh,     cbw, lineh); bot -= lineh + spacing;
-
-		_wndFindLabel   .setRect(x, top, w, lineh); top += lineh + lblspacing;
-		int th = max(0, bot - top - spacing - lineh - spacing) / 2;
-		_wndFindText    .setRect(x, top, w, th);    top += th + spacing;
-		_wndReplaceLabel.setRect(x, top, w, lineh); top += lineh + lblspacing;
-		_wndReplaceText .setRect(x, top, w, bot - top);
+	}
 	}
 	
 	LRESULT _OnSize(UINT uiMsg, WPARAM wParam, LPARAM lParam, ref BOOL fHandled)
@@ -455,6 +551,10 @@ else
 	{
 		// Skip the CComCompositeControl handling
 		// CComControl<CFlatSolutionExplorer, CAxDialogImpl<CFlatSolutionExplorer>>::OnSetFocus(uiMsg, wParam, lParam, fHandled);
+
+		// The IDE does not announce a change of the color scheme, so pick up the
+		// current colors when the window becomes active
+		Package.GetGlobalOptions().applyToolWindowTheme();
 
 		if(_wndFindText)
 		{
@@ -476,7 +576,6 @@ else
 	void _DialogToOptions()
 	{
 		_options.keepCase       = _wndReplaceCase .isChecked();
-		//_wndDirectionUp
 		_options.includePretext = _wndIncComment  .isChecked();
 		_options.matchBrackets  = _wndMatchBraces .isChecked();
 		_options.matchCase      = _wndMatchCase   .isChecked();
@@ -502,7 +601,6 @@ else
 			keyWinOpts.Set("includePretext"w, _options.includePretext);
 			keyWinOpts.Set("matchBrackets"w, _options.matchBrackets);
 			
-			keyWinOpts.Set("directionUp"w, _wndDirectionUp.isChecked());
 			keyWinOpts.Set("findText"w, _wndFindText.getWText());
 			keyWinOpts.Set("replaceText"w, _wndReplaceText.getWText());
 			keyWinOpts.Set("lookIn"w, _wndLookIn.getSelection());
@@ -524,7 +622,6 @@ else
 			_options.includePretext = keyWinOpts.GetDWORD("includePretext"w, _options.includePretext) != 0;
 			_options.matchBrackets  = keyWinOpts.GetDWORD("matchBrackets"w, _options.matchBrackets) != 0;
 			
-			_wndDirectionUp.setChecked(keyWinOpts.GetDWORD("directionUp"w, _wndDirectionUp.isChecked()) != 0);
 			_wndFindText.setText(keyWinOpts.GetString("findText"w, _wndFindText.getWText()));
 			_wndReplaceText.setText(keyWinOpts.GetString("replaceText"w, _wndReplaceText.getWText()));
 			_wndLookIn.setSelection(keyWinOpts.GetDWORD("lookIn"w, _wndLookIn.getSelection()));
@@ -612,12 +709,6 @@ else
 		return ranges.ilength;
 	}
 	
-	LRESULT _OnFindNext()
-	{
-		bool up = _wndDirectionUp.isChecked();
-		return _DoFindNext(up);
-	}
-	
 	LRESULT _DoFindNext(bool up)
 	{
 		IVsTextView view;
@@ -679,7 +770,7 @@ else
 				int endLine, endCol;
 				if(view && view.GetSelection(&startLine, &startCol, &endLine, &endCol) == S_OK)
 					_ReplaceNextInSpan(buffer, view, 1, startLine, startCol, endLine, endCol);
-				_OnFindNext();
+				_DoFindNext(false);
 			}
 			catch(Exception e)
 			{

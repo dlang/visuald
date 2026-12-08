@@ -2,7 +2,7 @@ setlocal
 set DMD=c:\s\d\rainers\windows\bin\dmd.exe
 rem set WEB=m:\s\d\rainers\web\visuald
 set WEB=c:\s\d\visuald\gh-pages\visuald
-set CP=c:\u\gnuwin\cp.exe
+set CP=c:\p\gnuwin\cp.exe
 
 set SRC=      doc/ReportingBugs.dd
 set SRC=%SRC% doc/StartPage.dd
@@ -15,6 +15,7 @@ set SRC=%SRC% doc/Profiling.dd
 set SRC=%SRC% doc/Coverage.dd
 set SRC=%SRC% doc/CppConversion.dd
 set SRC=%SRC% doc/Debugging.dd
+set SRC=%SRC% doc/CtfeDebugging.dd
 set SRC=%SRC% doc/ProjectConfig.dd
 set SRC=%SRC% doc/TokenReplace.dd
 set SRC=%SRC% doc/Search.dd
@@ -27,6 +28,7 @@ set SRC=%SRC% doc/News36.dd
 set SRC=%SRC% doc/CompileCommands.dd
 set SRC=%SRC% doc/DustMite.dd
 set SRC=%SRC% doc/vcxproject.dd
+set SRC=%SRC% doc/DubIntegration.dd
 
 set DDOC=doc/macros.ddoc doc/html.ddoc doc/dlang.org.ddoc doc/visuald.ddoc
 rem ..\..\rainers\d-programming-language.org\dlang.org.ddoc

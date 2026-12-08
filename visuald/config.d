@@ -326,6 +326,7 @@ class ProjectOptions
 		debugEngine = 2;
 		symdebugref = true;
 		enableMixin = false;
+		mscoff = true;
 
 		filesToClean = "*.obj;*.cmd;*.build;*.json;*.dep;*.tlog";
 		setX64(x64);
@@ -1772,11 +1773,16 @@ class ConfigProvider : DisposingComObject,
 		}
 	}
 
-	override void Dispose()
+	void clearConfigs()
 	{
 		foreach(Config cfg; mConfigs)
 			release(cfg);
 		mConfigs = mConfigs.init;
+	}
+
+	override void Dispose()
+	{
+		clearConfigs();
 	}
 
 	override HRESULT QueryInterface(const IID* riid, void** pvObject)

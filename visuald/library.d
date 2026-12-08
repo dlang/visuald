@@ -172,6 +172,7 @@ class Library : DComObject,
 			if(HRESULT hr = solution.AdviseSolutionEvents(this, &mIVsSolutionEventsCookie))
 				return hr;
 		}
+		Package.scheduleUpdateLibrary();
 		return S_OK;
 	}
 
@@ -737,7 +738,12 @@ version(todo)
 			return hr;
 
 		if (guidProject != g_projectFactoryCLSID)
+		{
+			// .vcxproj projects provide browse info through the DCompile rule
+			if (guidProject == vcxprojCLSID)
+				Package.scheduleUpdateLibrary();
 			return S_OK;
+		}
 
 		//Create a new project info struct
 		auto libraryItem = new LibraryItem(this, pIVsHierarchy);
@@ -807,6 +813,7 @@ version(todo)
     override HRESULT OnAfterLoadProject(/+[in]+/ IVsHierarchy pStubHierarchy,   /+[in]+/ IVsHierarchy pRealHierarchy)
 	{
 		mixin(LogCallMix2);
+		Package.scheduleUpdateLibrary();
 		return S_OK;
 	}
     override HRESULT OnQueryUnloadProject(/+[in]+/   IVsHierarchy pRealHierarchy,

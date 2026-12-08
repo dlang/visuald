@@ -216,8 +216,10 @@ class ProfilePane : DisposingComObject, IVsWindowPane
 	HRESULT GetDefaultSize(/+[out]+/ SIZE *psize)
 	{
 		mixin(LogCallMix2);
-		psize.cx = 300;
-		psize.cy = 200;
+		// Written for 96 dpi, as the window does not exist to be measured yet.  The
+		// height is meant for the function list and the two fan lists below it.
+		psize.cx = scaleSystemPixels(600);
+		psize.cy = scaleSystemPixels(440);
 		return S_OK;
 	}
 	HRESULT ClosePane()
@@ -386,6 +388,13 @@ private:
 				return _OnFileListHdrItemChanged(wParam, nmhdr, fHandled);
 			if (nmhdr.idFrom == IDC_TOOLBAR && nmhdr.code == TBN_GETINFOTIP)
 				return _OnToolbarGetInfoTip(wParam, nmhdr, fHandled);
+			// The tooltip of the toolbar asks for the text of the button under the mouse
+			if((nmhdr.code == TBN_GETDISPINFOW || nmhdr.code == TTN_GETDISPINFOW)
+			&& _wndToolbar && _wndToolbar.onTipNotify(nmhdr))
+			{
+				fHandled = TRUE;
+				return 0;
+			}
 			break;
 		default:
 			break;
@@ -650,18 +659,20 @@ private:
 	HRESULT _CreateSortImageList(out HIMAGELIST phiml)
 	{
 		// Create an image list for the sort direction indicators
-		HIMAGELIST himl = ImageList_Create(c_cxSortIcon, c_cySortIcon, ILC_COLORDDB | ILC_MASK, 2, 1);
+		int cx = scalePixels(_wndBack.hwnd, c_cxSortIcon);
+		int cy = scalePixels(_wndBack.hwnd, c_cySortIcon);
+		HIMAGELIST himl = ImageList_Create(cx, cy, ILC_COLORDDB | ILC_MASK, 2, 1);
 		HRESULT hr = himl ? S_OK : E_OUTOFMEMORY;
 		if (SUCCEEDED(hr))
 		{
-			HICON hicn = cast(HICON)LoadImage(getInstance(), MAKEINTRESOURCE(IDI_DESCENDING), IMAGE_ICON, c_cxSortIcon, c_cySortIcon, LR_DEFAULTCOLOR | LR_SHARED);
+			HICON hicn = cast(HICON)LoadImage(getInstance(), MAKEINTRESOURCE(IDI_DESCENDING), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR | LR_SHARED);
 			hr = hicn ? S_OK : HResultFromLastError();
 			if (SUCCEEDED(hr))
 			{
 				hr = ImageList_ReplaceIcon(himl, -1, hicn) != -1 ? S_OK : E_FAIL;
 				if (SUCCEEDED(hr))
 				{
-					hicn = cast(HICON)LoadImage(getInstance(), MAKEINTRESOURCE(IDI_ASCENDING), IMAGE_ICON, c_cxSortIcon, c_cySortIcon, LR_DEFAULTCOLOR | LR_SHARED);
+					hicn = cast(HICON)LoadImage(getInstance(), MAKEINTRESOURCE(IDI_ASCENDING), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR | LR_SHARED);
 					hr = hicn ? S_OK : HResultFromLastError();
 					if (SUCCEEDED(hr))
 					{
@@ -817,11 +828,28 @@ private:
 	enum int c_cxToolbarIcon = 16;
 	enum int c_cyToolbarIcon = 15;
 
+	// The icons are stored for a 96 dpi display and loaded at the size of the
+	// current display.
+	int _toolbarIconWidth()
+	{
+		return scalePixels(_wndBack.hwnd, c_cxToolbarIcon);
+	}
+	int _toolbarIconHeight()
+	{
+		return scalePixels(_wndBack.hwnd, c_cyToolbarIcon);
+	}
+	int _toolBarHeight()
+	{
+		return scalePixels(_wndBack.hwnd, kToolBarHeight);
+	}
+
 	HRESULT _CreateToolbarImageList(out HIMAGELIST phiml)
 	{
 		// Create an image list for the sort direction indicators
+		int cx = _toolbarIconWidth();
+		int cy = _toolbarIconHeight();
 		int icons = IDR_LAST - IDR_FIRST + 1;
-		HIMAGELIST himl = ImageList_Create(c_cxToolbarIcon, c_cyToolbarIcon, ILC_COLORDDB | ILC_MASK, icons, 1);
+		HIMAGELIST himl = ImageList_Create(cx, cy, ILC_COLORDDB | ILC_MASK, icons, 1);
 		HRESULT hr = himl ? S_OK : E_OUTOFMEMORY;
 		if (SUCCEEDED(hr))
 		{
@@ -829,7 +857,7 @@ private:
 			for (int i = IDR_FIRST; i <= IDR_LAST && SUCCEEDED(hr); i++)
 			{
 				HICON hicn = cast(HICON)LoadImage(getInstance(), MAKEINTRESOURCE(i),
-												  IMAGE_ICON, c_cxToolbarIcon, c_cyToolbarIcon, LR_DEFAULTCOLOR | LR_SHARED);
+												  IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR | LR_SHARED);
 				hr = hicn ? S_OK : HResultFromLastError();
 				if (SUCCEEDED(hr))
 				{
@@ -866,8 +894,10 @@ private:
 
 				TBBUTTON initButton(int id, ubyte style)
 				{
+					// Without a string of its own the toolbar asks the window for the text
+					// of the tooltip of the button, see ToolBar.onTipNotify.
 					return TBBUTTON(id < 0 ? IDR_LAST - IDR_FIRST + 1 : id - IDR_FIRST,
-					                id, TBSTATE_ENABLED, style, TBBUTTON.bReserved.init, 0, 0);
+					                id, TBSTATE_ENABLED, style, TBBUTTON.bReserved.init, 0, -1);
 				}
 				static const TBBUTTON[] s_tbb = [
 					initButton(IDR_ALTERNATEROWCOLOR, BTNS_CHECK),
@@ -883,6 +913,7 @@ private:
 				hr = _wndToolbar.SendMessage(TB_ADDBUTTONS, s_tbb.length, cast(LPARAM)s_tbb.ptr) ? S_OK : E_FAIL;
 				if (SUCCEEDED(hr))
 				{
+					_wndToolbar.setTipProvider(&this._toolbarTip);
 					hr = _InitializeSwitches();
 				}
 			}
@@ -959,7 +990,7 @@ private:
 		if (SUCCEEDED(_InitializeViewState()))
 		{
 			_wndFileWheel = new Text(_wndBack, "", IDC_FILEWHEEL);
-			int top = kToolBarAtTop ? kToolBarHeight : 1;
+			int top = kToolBarAtTop ? _toolBarHeight() : 1;
 			_wndFileWheel.setRect(kBackMargin, top + kBackMargin, 185, mTextHeight);
 			_wndFuncList = new ListView(_wndBack, LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | LVS_SHAREIMAGELISTS | WS_BORDER | WS_TABSTOP,
 			                            0, IDC_FILELIST);
@@ -993,9 +1024,22 @@ private:
 									   LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP);
 
 			_InitializeToolbar();
+			_createTips();
+
+			// The pane is a plain Win32 window that would stay light gray in a dark
+			// IDE, so let it follow the color scheme as well
+			_wndBack.enableThemeColors();
 		}
 		//return CComCompositeControl<CFlatSolutionExplorer>::OnInitDialog(uiMsg, wParam, lParam, fHandled);
 		return S_OK;
+	}
+
+	void _createTips()
+	{
+		// The lists are left out on purpose: they show a tooltip for a label that
+		// does not fit its column, and a hint of their own would hide it.
+		_wndFileWheel.setTip("Path of the trace log written by the profiler that the lists below show.\n" ~
+			"Press Enter to open the trace log file.");
 	}
 
 	LRESULT _OnCalcSize(UINT uiMsg, WPARAM wParam, LPARAM lParam, ref BOOL fHandled)
@@ -1031,9 +1075,9 @@ private:
 		// - File List stretches to fit horizontally and vertically but the topleft coordinate is fixed
 		// - Toolbar autosizes along the bottom
 
-		_wndToolbar.setRect(kBackMargin, kBackMargin, cx - 2 * kBackMargin, kToolBarHeight);
+		_wndToolbar.setRect(kBackMargin, kBackMargin, cx - 2 * kBackMargin, _toolBarHeight());
 
-		int hTool = (kToolBarAtTop ? 0 : kToolBarHeight);
+		int hTool = (kToolBarAtTop ? 0 : _toolBarHeight());
 		int h     = cy - hTool - 2 * kBackMargin;
 		int hFan  = _fShowFanInOut ? h / 4 : 0;
 		int hFunc = h - 2 * hFan;
@@ -1078,6 +1122,10 @@ private:
 	{
 		// Skip the CComCompositeControl handling
 		// CComControl<CFlatSolutionExplorer, CAxDialogImpl<CFlatSolutionExplorer>>::OnSetFocus(uiMsg, wParam, lParam, fHandled);
+
+		// The IDE does not announce a change of the color scheme, so pick up the
+		// current colors when the window becomes active
+		Package.GetGlobalOptions().applyToolWindowTheme();
 
 		if(_wndFileWheel)
 		{
@@ -1749,6 +1797,15 @@ else
 
 	void _SetAlternateRowColor()
 	{
+		// When the list paints its rows in the colors of the current color scheme,
+		// a light gray row would stick out, so use a shade of the list background.
+		COLORREF bg = cast(COLORREF)_wndFuncList.SendMessage(LVM_GETBKCOLOR);
+		if(bg != CLR_NONE && isDarkColor(bg))
+		{
+			_crAlternate = alternateRowColor(bg);
+			return;
+		}
+
 		COLORREF cr = GetSysColor(COLOR_HIGHLIGHT);
 		BYTE r = GetRValue(cr);
 		BYTE g = GetGValue(cr);
@@ -1836,37 +1893,37 @@ else
 		return 0;
 	}
 
-	LRESULT _OnToolbarGetInfoTip(WPARAM idCtrl, ref NMHDR *pnmh, ref BOOL fHandled)
+	// The hint for a toolbar button, shown in the status bar of the shell while the
+	// mouse rests on the button, and in the tooltip of the button.
+	extern(D) string _toolbarTip(int id)
 	{
-		NMTBGETINFOTIP *pnmtbgit = cast(NMTBGETINFOTIP *)pnmh;
-		string tip;
-		switch(pnmtbgit.iItem)
+		switch(id)
 		{
 		case IDR_ALTERNATEROWCOLOR:
-			tip = "Toggle alternating row background color";
-			break;
+			return "Toggle alternating row background color";
 		case IDR_FULLDECO:
-			tip = "Show full name decoration";
-			break;
+			return "Show full name decoration";
 		case IDR_CLOSEONRETURN:
-			tip = "Close search window when item selected or focus lost";
-			break;
+			return "Close profiler window when item selected or focus lost";
 		case IDR_FANINOUT:
-			tip = "Show Fan In/Out";
-			break;
+			return "Show the functions calling and called by the selected function";
 		case IDR_REFRESH:
-			tip = "Reread trace log to update display";
-			break;
+			return "Reread trace log to update display";
 		case IDR_SETTRACE:
-			tip = "Set trace log file from current project";
-			break;
+			return "Set trace log file from current project";
 		case IDR_REMOVETRACE:
-			tip = "Delete current trace.log to reinit profiling";
-			break;
+			return "Delete current trace.log to reinit profiling";
 		default:
 			break;
 		}
-		wstring wtip = toUTF16(tip) ~ '\000';
+		return null;
+	}
+
+	LRESULT _OnToolbarGetInfoTip(WPARAM idCtrl, ref NMHDR *pnmh, ref BOOL fHandled)
+	{
+		NMTBGETINFOTIP *pnmtbgit = cast(NMTBGETINFOTIP *)pnmh;
+		string tip = _toolbarTip(pnmtbgit.iItem);
+		wstring wtip = toUTF16(tip ? tip : "") ~ '\000';
 		int cnt = min(wtip.length, pnmtbgit.cchTextMax);
 		pnmtbgit.pszText[0..cnt] = wtip.ptr[0..cnt];
 		fHandled = TRUE;

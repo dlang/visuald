@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="12.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+	<Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+	<Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+	<ProductVersion>10.0.0</ProductVersion>
+	<SchemaVersion>2.0</SchemaVersion>
+	<ProjectGuid>{16CB9AC8-3451-4ECE-B546-FC091DA48AB7}</ProjectGuid>
+	<OutputType>Library</OutputType>
+	<RootNamespace>vdext17</RootNamespace>
+	<AssemblyName>vdext17</AssemblyName>
+	<GAC_HintPath Condition=" '$(GAC_HintPath)' == '' and Exists('assembly')">assembly</GAC_HintPath>
+	<GAC_HintPath Condition=" '$(GAC_HintPath)' == '' ">c:\Windows\Microsoft.NET\assembly\GAC_MSIL</GAC_HintPath>
+	<IntermediateOutputPath>..\bin\$(Configuration)\$(MSBuildProjectName)\obj\</IntermediateOutputPath>
+	<!-- Microsoft.VisualStudio.Search, the search platform backing the "Code Search"
+		 windows of Visual Studio 2022 and later, is built against .NET 4.7.2. This
+		 assembly is only installed for those versions; vdext15 stays on .NET 4.6 so
+		 that it keeps loading in Visual Studio 2017. -->
+	<TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
+	<TargetFrameworkProfile />
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+	<DebugSymbols>True</DebugSymbols>
+	<DebugType>full</DebugType>
+	<Optimize>False</Optimize>
+	<OutputPath>..\bin\Debug\vdext17\any\</OutputPath>
+	<DefineConstants>DEBUG;</DefineConstants>
+	<ErrorReport>prompt</ErrorReport>
+	<WarningLevel>4</WarningLevel>
+	<ConsolePause>False</ConsolePause>
+	<Prefer32Bit>false</Prefer32Bit>
+	<UseVSHostingProcess>false</UseVSHostingProcess>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+	<DebugType>full</DebugType>
+	<Optimize>True</Optimize>
+	<OutputPath>..\bin\Release\vdext17\any\</OutputPath>
+	<ErrorReport>prompt</ErrorReport>
+	<WarningLevel>4</WarningLevel>
+	<ConsolePause>False</ConsolePause>
+	<DebugSymbols>true</DebugSymbols>
+	<Prefer32Bit>false</Prefer32Bit>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|x86'">
+	<DebugSymbols>true</DebugSymbols>
+	<OutputPath>..\bin\Debug\vdext17\</OutputPath>
+	<DefineConstants>DEBUG;</DefineConstants>
+	<DebugType>full</DebugType>
+	<PlatformTarget>x86</PlatformTarget>
+	<ErrorReport>prompt</ErrorReport>
+	<Prefer32Bit>false</Prefer32Bit>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|x86'">
+	<DebugSymbols>true</DebugSymbols>
+	<OutputPath>..\bin\Release\vdext17\</OutputPath>
+	<Optimize>true</Optimize>
+	<DebugType>full</DebugType>
+	<PlatformTarget>x86</PlatformTarget>
+	<ErrorReport>prompt</ErrorReport>
+	<Prefer32Bit>false</Prefer32Bit>
+  </PropertyGroup>
+  <ItemGroup>
+	<Reference Include="System" />
+	<Reference Include="System.ComponentModel.Composition" />
+	<Reference Include="Microsoft.VisualStudio.CoreUtility, Version=17.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a, processorArchitecture=MSIL">
+	  <SpecificVersion>False</SpecificVersion>
+	  <HintPath>$(GAC_HintPath)\Microsoft.VisualStudio.CoreUtility\vs17\Microsoft.VisualStudio.CoreUtility.dll</HintPath>
+	</Reference>
+	<Reference Include="Microsoft.VisualStudio.Search, Version=17.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a, processorArchitecture=MSIL">
+	  <SpecificVersion>False</SpecificVersion>
+	  <HintPath>$(GAC_HintPath)\Microsoft.VisualStudio.Search\vs17\Microsoft.VisualStudio.Search.dll</HintPath>
+	</Reference>
+	<!-- The preview panel of the search platform hands out its document location in an
+		 AsyncLazy, so the assembly backing that has to be known at compile time. It is
+		 not referenced by the search platform itself, and Visual Studio redirects it to
+		 the copy it ships. -->
+	<Reference Include="Microsoft.VisualStudio.Threading, Version=17.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a, processorArchitecture=MSIL">
+	  <SpecificVersion>False</SpecificVersion>
+	  <HintPath>$(GAC_HintPath)\Microsoft.VisualStudio.Threading\vs17\Microsoft.VisualStudio.Threading.dll</HintPath>
+	</Reference>
+	<Reference Include="System.Collections.Immutable, Version=9.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a, processorArchitecture=MSIL">
+	  <SpecificVersion>False</SpecificVersion>
+	  <HintPath>$(GAC_HintPath)\System.Collections.Immutable\vs17\System.Collections.Immutable.dll</HintPath>
+	</Reference>
+  </ItemGroup>
+  <ItemGroup>
+	<Compile Include="searchsource.cs" />
+	<Compile Include="Properties\AssemblyInfo17.cs" />
+  </ItemGroup>
+  <Import Project="$(MSBuildBinPath)\Microsoft.CSharp.targets" />
+</Project>

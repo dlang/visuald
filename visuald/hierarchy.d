@@ -35,6 +35,7 @@ import visuald.logutil;
 import visuald.lexutil;
 import visuald.trackprojectdocument;
 import visuald.hierutil;
+import visuald.vcxproj;
 import visuald.chiernode;
 import visuald.chiercontainer;
 import visuald.propertypage;
@@ -1068,6 +1069,10 @@ class CProjectNode : CFolderNode
 	{
 		return mFilename;
 	}
+	void SetFullPath(string filename)
+	{
+		mFilename = filename;
+	}
 
 	override CVsHierarchy GetCVsHierarchy()
 	{
@@ -1148,6 +1153,19 @@ class CProjectNode : CFolderNode
 				break;
 			}
 		}
+		else if(*pguidCmdGroup == g_commandSetCLSID)
+		{
+			switch(Cmd.cmdID)
+			{
+			case CmdConvertVcxproj:
+				fSupported = true;
+				fEnabled = true;
+				break;
+			default:
+				hr = OLECMDERR_E_NOTSUPPORTED;
+				break;
+			}
+		}
 		else
 		{
 			hr = OLECMDERR_E_NOTSUPPORTED;
@@ -1207,11 +1225,69 @@ class CProjectNode : CFolderNode
 				break;
 			}
 		}
+		else if(*pguidCmdGroup == g_commandSetCLSID)
+		{
+			switch(nCmdID)
+			{
+			case CmdConvertVcxproj:
+				hr = OnCmdConvertVcxproj();
+				break;
+			default:
+				break;
+			}
+		}
 
 		if (hr == OLECMDERR_E_NOTSUPPORTED)
 			hr = super.Exec(pguidCmdGroup, nCmdID, nCmdexecopt, pvaIn, pvaOut);
 
 		return hr;
+	}
+
+	// Convert the .visualdproj of this project into a native .vcxproj
+	int OnCmdConvertVcxproj()
+	{
+		string projfile = GetFullPath();
+		string vcxproj = dirName(projfile) ~ "\\" ~ baseName(projfile) ~ ".vcxproj";
+		string sln = findSolution(dirName(projfile));
+		bool relink = solutionHasEntry(sln, projfile, vcxproj);
+
+		string msg;
+		if(std.file.exists(vcxproj))
+			msg = "The project file\n" ~ vcxproj ~ "\n\nalready exists.\n\n";
+		if(relink)
+			msg ~= "The entry of this project in\n" ~ sln ~ "\n\nwill be switched over to the .vcxproj,\n" ~
+				"and the .visualdproj will no longer be loaded by the solution.\n\n";
+		if(msg.length)
+		{
+			msg ~= "Do you want Visual D to convert the project?";
+			int answer = UtilMessageBox(msg, MB_YESNO | MB_ICONEXCLAMATION, "Convert to vcxproj");
+			if(answer != IDYES)
+				return S_OK;
+		}
+
+		ConvertOptions opt;
+		opt.msbuildDir = Package.GetGlobalOptions().VisualDInstallDir ~ "msbuild";
+		opt.updateSolution = true;
+		opt.projectRefs = true;
+		try
+		{
+			ConvertResult res = convertVisualDProject(projfile, opt);
+			writeToBuildOutputPane("Visual D: wrote " ~ res.vcxprojPath ~ "\n" ~ chomp(res.report) ~ "\n");
+			if(res.slnUpdated)
+			{
+				writeToBuildOutputPane("Visual D: reload the solution to load the .vcxproj in place of the .visualdproj\n");
+				showStatusBarText("Visual D: wrote " ~ res.vcxprojPath ~ ", and linked it in " ~ res.slnPath);
+			}
+			else
+				showStatusBarText("Visual D: wrote " ~ res.vcxprojPath);
+		}
+		catch(Exception e)
+		{
+			writeToBuildOutputPane("Visual D: converting to .vcxproj failed: " ~ e.msg ~ "\n");
+			UtilMessageBox("Converting the project to a native .vcxproj failed:", MB_OK, "Convert to vcxproj");
+			return E_FAIL;
+		}
+		return S_OK;
 	}
 
 	override int GetProperty(VSHPROPID propid, out VARIANT var)
@@ -2483,5 +2559,146 @@ protected:
 	static BOOL g_bStartedDrag;
 	static BOOL g_bInContextMenu;   // is OK to support Cut/Copy,Paste/Rename/etc.
 
+}
+
+/////////////////////////////////////////////////////////////////////////////////
+// Convert the Visual D projects of the whole solution to native .vcxproj files
+
+// The .visualdproj of every Visual D project loaded in the current solution
+string[] getVisualDProjectFiles()
+{
+	string[] projfiles;
+	IVsSolution srpSolution = queryService!(IVsSolution)();
+	if(!srpSolution)
+		return projfiles;
+	scope(exit) release(srpSolution);
+
+	IEnumHierarchies pEnum;
+	if(srpSolution.GetProjectEnum(EPF_LOADEDINSOLUTION|EPF_MATCHTYPE, &g_projectFactoryCLSID, &pEnum) != S_OK)
+		return projfiles;
+	scope(exit) release(pEnum);
+
+	IVsHierarchy pHierarchy;
+	while(pEnum.Next(1, &pHierarchy, null) == S_OK)
+	{
+		scope(exit) release(pHierarchy);
+		BSTR name;
+		if(pHierarchy.GetCanonicalName(VSITEMID_ROOT, &name) == S_OK)
+			projfiles ~= detachBSTR(name);
+	}
+	return projfiles;
+}
+
+// Whether the solution contains projects that can be converted to .vcxproj
+bool solutionHasVisualDProjects()
+{
+	return getVisualDProjectFiles().length != 0;
+}
+
+// Whether the project file is loaded by the Visual D project system
+bool isVisualDProjectFile(string projfile)
+{
+	if(!projfile.length)
+		return false;
+	foreach(file; getVisualDProjectFiles())
+		if(CompareFilenames(file, projfile) == 0)
+			return true;
+	return false;
+}
+
+// Whether the current selection is a node of a Visual D project.  The commands of
+// the project context menu are implemented by the project hierarchy, which the shell
+// does not query for projects of other types, so the package has to decline them there.
+bool selectionIsVisualDProject()
+{
+	return isVisualDProjectFile(getSelectedProjectFile());
+}
+
+// Convert the .visualdproj of every Visual D project in the solution to a native .vcxproj
+int OnCmdConvertAllVcxproj()
+{
+	string[] projfiles = getVisualDProjectFiles();
+	if(!projfiles.length)
+	{
+		UtilMessageBox("The solution does not contain any Visual D project.", MB_OK, "Convert to vcxproj");
+		return S_OK;
+	}
+
+	string sln = GetSolutionFilename();
+	string msg = format("Convert %d Visual D project%s to native .vcxproj files?\n\n",
+		projfiles.length, projfiles.length == 1 ? "" : "s");
+	foreach(projfile; projfiles)
+		msg ~= "\t" ~ projfile ~ "\n";
+	msg ~= "\n";
+	if(sln.length)
+		msg ~= "In " ~ sln ~ "\nthe projects will be replaced by the generated .vcxproj files,\n" ~
+			"and the .visualdproj will no longer be loaded by the solution.\n\n";
+	msg ~= "Existing .vcxproj files will be overwritten.\n\n" ~
+		"Click Yes to convert and update the solution, No to only write the .vcxproj files.";
+	int answer = UtilMessageBox(msg, MB_YESNOCANCEL|MB_ICONEXCLAMATION, "Convert to vcxproj");
+	if(answer == IDCANCEL)
+		return S_OK;
+	bool updateSolution = answer == IDYES;
+
+	ConvertOptions opt;
+	opt.projectRefs = true;
+	opt.updateSolution = updateSolution;
+	opt.slnPath = sln;   // update the solution that is open in the IDE
+
+	// A ProjectReference has to name a project MSBuild can load, so a project that
+	// is converted along with this one is referenced through the .vcxproj written
+	// for it rather than through the .visualdproj named in the solution.
+	string[string] converted;
+	foreach(projfile; projfiles)
+	{
+		string abs = pathAbspath(projfile);
+		converted[pathNormcase(abs)] =
+			pathDirname(abs) ~ "\\" ~ pathSplitext(pathBasename(abs))[0] ~ ".vcxproj";
+	}
+	if(sln.length)
+	{
+		try
+		{
+			foreach(string guid, string path; parseSolution(sln).projects)
+				if(auto vcxproj = pathNormcase(pathAbspath(path)) in converted)
+					opt.refVcxproj[guid] = *vcxproj;
+		}
+		catch(Exception)
+		{
+			// keep the references pointing at the .visualdproj files
+		}
+	}
+
+	writeToBuildOutputPane(format("Visual D: converting %d projects to .vcxproj\n", projfiles.length));
+	int written = 0;
+	string errors;
+	foreach(projfile; projfiles)
+	{
+		opt.msbuildDir = Package.GetGlobalOptions().VisualDInstallDir ~ "msbuild";
+		try
+		{
+			ConvertResult res = convertVisualDProject(projfile, opt);
+			writeToBuildOutputPane("Visual D: wrote " ~ res.vcxprojPath ~ "\n" ~ chomp(res.report) ~ "\n", false);
+			written++;
+		}
+		catch(Exception e)
+		{
+			writeToBuildOutputPane("Visual D: converting " ~ projfile ~ " to .vcxproj failed:\n" ~ chomp(e.msg) ~ "\n", false);
+			errors ~= projfile ~ "\n\t" ~ e.msg ~ "\n";
+		}
+	}
+
+	int failed = cast(int)(projfiles.length - written);
+	string summary = format("Visual D: converted %d of %d projects to .vcxproj", written, projfiles.length);
+	if(failed)
+		summary ~= format(", %d failed", failed);
+	if(updateSolution && written)
+		summary ~= " - reload the solution to load the .vcxproj files";
+	writeToBuildOutputPane(summary ~ "\n", false);
+	showStatusBarText(summary);
+	if(failed)
+		UtilMessageBox("Converting to native .vcxproj files failed for:\n\n" ~ errors,
+			MB_OK|MB_ICONEXCLAMATION, "Convert to vcxproj");
+	return failed ? E_FAIL : S_OK;
 }
 

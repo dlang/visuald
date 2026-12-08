@@ -311,14 +311,19 @@ bool invalidateDependents(AnalysisContext ctxt, Module mod)
 
 void runModuleSemantic(Module m)
 {
+	static if (build_for_version >= "2.112")
+		alias M = dmd.dsymbolsem;
+	else
+		alias M = Module;
+
 	Module.rootModule = m;
 	m.importAll(null);
 	m.dsymbolSemantic(null);
-	runDeferredSemantic();
+	M.runDeferredSemantic();
 	m.semantic2(null);
-	runDeferredSemantic2();
+	M.runDeferredSemantic2();
 	m.semantic3(null);
-	runDeferredSemantic3();
+	M.runDeferredSemantic3();
 }
 
 //

@@ -1,0 +1,152 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="Current" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="dfmt">
+      <UniqueIdentifier>{26F604C0-0CDD-5CAF-9AFB-856B60C11FB3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="dparse">
+      <UniqueIdentifier>{BCE16560-71EC-50A8-AF40-8C4DF9867260}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="std">
+      <UniqueIdentifier>{FBCB3BEC-FC74-584E-9AFA-5DD4CF967AE8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="std\experimental">
+      <UniqueIdentifier>{A30D5CAF-9BE5-5A90-8123-4CDB24FA33D2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="stdx">
+      <UniqueIdentifier>{2C734A93-D87F-5D85-A278-42B85CFD02D0}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="stdx\allocator">
+      <UniqueIdentifier>{DCD449F0-40D1-56A5-B5C7-3103863E4390}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="stdx\allocator\building_blocks">
+      <UniqueIdentifier>{4F096AA0-A4EF-5C56-9807-D8F7EF27A469}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <DCompile Include="dfmt\src\dfmt\ast_info.d">
+      <Filter>dfmt</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\src\dfmt\config.d">
+      <Filter>dfmt</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\src\dfmt\editorconfig.d">
+      <Filter>dfmt</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\src\dfmt\formatter.d">
+      <Filter>dfmt</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\src\dfmt\globmatch_editorconfig.d">
+      <Filter>dfmt</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\src\dfmt\indentation.d">
+      <Filter>dfmt</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\src\dfmt\main.d">
+      <Filter>dfmt</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\src\dfmt\tokens.d">
+      <Filter>dfmt</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\src\dfmt\wrapping.d">
+      <Filter>dfmt</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\libdparse\src\dparse\ast.d">
+      <Filter>dparse</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\libdparse\src\dparse\entities.d">
+      <Filter>dparse</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\libdparse\src\dparse\formatter.d">
+      <Filter>dparse</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\libdparse\src\dparse\lexer.d">
+      <Filter>dparse</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\libdparse\src\dparse\parser.d">
+      <Filter>dparse</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\libdparse\src\dparse\rollback_allocator.d">
+      <Filter>dparse</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\libdparse\src\dparse\stack_buffer.d">
+      <Filter>dparse</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\libdparse\src\dparse\trivia.d">
+      <Filter>dparse</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\libdparse\src\std\experimental\lexer.d">
+      <Filter>std\experimental</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\building_blocks\affix_allocator.d">
+      <Filter>stdx\allocator\building_blocks</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\building_blocks\allocator_list.d">
+      <Filter>stdx\allocator\building_blocks</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\building_blocks\bitmapped_block.d">
+      <Filter>stdx\allocator\building_blocks</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\building_blocks\bucketizer.d">
+      <Filter>stdx\allocator\building_blocks</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\building_blocks\fallback_allocator.d">
+      <Filter>stdx\allocator\building_blocks</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\building_blocks\free_list.d">
+      <Filter>stdx\allocator\building_blocks</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\building_blocks\free_tree.d">
+      <Filter>stdx\allocator\building_blocks</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\building_blocks\kernighan_ritchie.d">
+      <Filter>stdx\allocator\building_blocks</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\building_blocks\null_allocator.d">
+      <Filter>stdx\allocator\building_blocks</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\building_blocks\package.d">
+      <Filter>stdx\allocator\building_blocks</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\building_blocks\quantizer.d">
+      <Filter>stdx\allocator\building_blocks</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\building_blocks\region.d">
+      <Filter>stdx\allocator\building_blocks</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\building_blocks\scoped_allocator.d">
+      <Filter>stdx\allocator\building_blocks</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\building_blocks\segregator.d">
+      <Filter>stdx\allocator\building_blocks</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\building_blocks\stats_collector.d">
+      <Filter>stdx\allocator\building_blocks</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\common.d">
+      <Filter>stdx\allocator</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\gc_allocator.d">
+      <Filter>stdx\allocator</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\internal.d">
+      <Filter>stdx\allocator</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\mallocator.d">
+      <Filter>stdx\allocator</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\mmap_allocator.d">
+      <Filter>stdx\allocator</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\package.d">
+      <Filter>stdx\allocator</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\showcase.d">
+      <Filter>stdx\allocator</Filter>
+    </DCompile>
+    <DCompile Include="dfmt\stdx-allocator\source\stdx\allocator\typed.d">
+      <Filter>stdx\allocator</Filter>
+    </DCompile>
+    <DCompile Include="package.d" />
+  </ItemGroup>
+</Project>

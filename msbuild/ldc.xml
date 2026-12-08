@@ -14,6 +14,7 @@
     <Rule.Categories>
       <Category Name="General" DisplayName="General" />
       <Category Name="Code Generation" DisplayName="Code Generation" />
+      <Category Name="DCompute" DisplayName="DCompute" />
       <Category Name="Language" DisplayName="Language" />
       <Category Name="Messages" DisplayName="Messages" />
       <Category Name="Documentation" DisplayName="Documentation" />
@@ -95,6 +96,18 @@
     </BoolProperty>
     <BoolProperty Name="LowMem" Category="General" DisplayName="Enable garbage collection for the compiler"
                   Description="Uses less memory for the compilation at the cost of slower compilation. (-lowmem)" Switch="-lowmem" />
+    <BoolProperty Name="DubEnabled" Category="General" DisplayName="Enable DUB integration"
+                  Description="Resolve and compile the DUB package dependencies of the project (dub.json or dub.sdl) as part of the build. Set to false to switch the DUB integration off.">
+      <BoolProperty.DataSource>
+        <DataSource Persistence="ProjectFile" ItemType="" Label="" HasConfigurationCondition="true" />
+      </BoolProperty.DataSource>
+    </BoolProperty>
+    <BoolProperty Name="DubLinkPrebuiltLibs" Category="General" DisplayName="Link prebuilt DUB libraries"
+                  Description="Link the prebuilt libraries of the DUB packages from the package cache instead of compiling their sources. Only effective when DUB integration is enabled.">
+      <BoolProperty.DataSource>
+        <DataSource Persistence="ProjectFile" ItemType="" Label="" HasConfigurationCondition="true" />
+      </BoolProperty.DataSource>
+    </BoolProperty>
 	<StringProperty Name="CompilerExe" Category="General" DisplayName="Compiler executable" IncludeInCommandLine="False"
 					Description="Path to the compiler executable." />
 
@@ -175,6 +188,20 @@
 
     <BoolProperty Name="PerformSyntaxCheckOnly" Category="Code Generation" DisplayName="Perform Syntax Check Only"
             Description="Performs a syntax check only." Switch="-o-" />
+
+    <!-- =============== DCompute =============== -->
+    <StringListProperty Name="DComputeTargets" Category="DCompute" DisplayName="DCompute Targets"
+                        Description="Generate code for the DCompute targets listed below, one per line. 'cuda-xy0' for CUDA compute capability x.y, 'ocl-xy0' for OpenCL x.y. The kernel files are written to the project directory. (LDC 1.43+) (-mdcompute-targets=)"
+                        Switch="-mdcompute-targets=" />
+    <StringProperty Name="DComputeFilePrefix" Category="DCompute" DisplayName="Kernel File Prefix"
+                    Description="Prefix to prepend to the generated kernel files. (LDC 1.43+) (-mdcompute-file-prefix=)"
+                    Switch="-mdcompute-file-prefix=" />
+    <EnumProperty Name="EmbedDCompute" Category="DCompute" DisplayName="Embed Kernel Code"
+                  Description="Embed the generated kernel code into the object file, so that the kernel files are not needed at runtime.">
+      <EnumValue Name="Default" DisplayName="Default (embedded)" />
+      <EnumValue Name="Yes" DisplayName="Embed" Switch="-fembed-dcompute" />
+      <EnumValue Name="No" DisplayName="Do not embed" Switch="-fembed-dcompute=false" />
+    </EnumProperty>
 
     <!-- =============== Language =============== -->
     <EnumProperty Name="CppStandard" Category="Language" DisplayName="C++ Language Standard"

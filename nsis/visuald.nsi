@@ -29,7 +29,7 @@
 
 ; define DMD source path to include dmd installation
 ; !define DMD 
-!define DMD_VERSION "2.113.0"
+!define DMD_VERSION "2.114.0"
 !define DMD_SRC c:\d\dmd-${DMD_VERSION}
 !define DMD_ZIP dmd.${DMD_VERSION}.windows.7z
 
@@ -113,7 +113,7 @@
   !define CONFIG_X64  "Release COFF32"
 !endif
 !ifndef CONFIG_ARM64
-  !define CONFIG_ARM64  "Release LDC ARM"
+  !define CONFIG_ARM64  "Release COFF32"
 !endif
 !ifndef CONFIG_DMDSERVER
   !define CONFIG_DMDSERVER  "Release"
@@ -172,7 +172,39 @@
   !define EXTENSION_DIR_ROOT      "\Extensions\${AUTHOR}"
   !define EXTENSION_DIR_APP       "${EXTENSION_DIR_ROOT}\${APPNAME}"
   !define EXTENSION_DIR           "${EXTENSION_DIR_APP}\${VERSION_MAJOR}.${VERSION_MINOR}"
-  
+
+  ; The MefComponent assets in extension.vsixmanifest are paths relative to the
+  ; extension folder, so the MEF assemblies are copied into that folder.
+  ; The copies in $INSTDIR are still needed for the COM registration performed by
+  ; visuald.dll, which writes a CodeBase pointing at them (see visuald\register.d).
+!ifdef VDEXTENSIONS
+  !macro CopyMefExtensions
+    ${File} ..\bin\Release\vdextensions\obj\ vdextensions.dll
+  !macroend
+  !macro CopyMefExtensions15
+    ${File} ..\bin\Release\vdextensions\obj\ vdextensions.dll
+    ${File} ..\bin\Release\vdext15\obj\ vdext15.dll
+  !macroend
+  ; vdext17.dll implements the search platform ("Go to all") of Visual Studio 2022
+  ; and later. It references assemblies that do not exist in Visual Studio 2017 and
+  ; 2019, so those versions keep using the Extensions_vs15 manifest without it.
+  !macro CopyMefExtensions17
+    ${File} ..\bin\Release\vdextensions\obj\ vdextensions.dll
+    ${File} ..\bin\Release\vdext15\obj\ vdext15.dll
+    ${File} ..\bin\Release\vdext17\obj\ vdext17.dll
+  !macroend
+!else
+  !macro CopyMefExtensions
+  !macroend
+  !macro CopyMefExtensions15
+  !macroend
+  !macro CopyMefExtensions17
+  !macroend
+!endif
+  !define CopyMefExtensions   "!insertmacro CopyMefExtensions"
+  !define CopyMefExtensions15 "!insertmacro CopyMefExtensions15"
+  !define CopyMefExtensions17 "!insertmacro CopyMefExtensions17"
+
   !define WIN32_EXCEPTION_KEY     AD7Metrics\Exception\{3B476D35-A401-11D2-AAD4-00C04F990171}
   
 !ifdef MAGO
@@ -300,7 +332,7 @@ Section "Visual Studio package" SecPackage
   ${SetOutPath} "$INSTDIR"
   
   ${File} "..\bin\${CONFIG}\" ${DLLNAME}
-  ${File} "..\bin\${CONFIG}\" vdserver.tlb
+  ${File} "..\bin\${CONFIG}\vdserver\" vdserver.tlb
   ${File} "..\bin\${CONFIG}\" pipedmd.exe
   ${File} "..\bin\${CONFIG}\" mb2utf16.exe
   ;; ${File} "..\bin\${CONFIG}\" filemonitor.dll
@@ -337,7 +369,7 @@ Section "Visual Studio package" SecPackage
   ${SetOutPath} "$INSTDIR\x64"
   ${File} "..\bin\${CONFIG_X64}\x64\" ${DLLNAME}
   ${SetOutPath} "$INSTDIR\arm64"
-  ${File} "..\bin\${CONFIG_ARM64}\" ${DLLNAME}
+  ${File} "..\bin\${CONFIG_ARM64}\ARM64\" ${DLLNAME}
 !endif
 
   ${SetOutPath} "$INSTDIR"
@@ -367,6 +399,8 @@ Section "Visual Studio package" SecPackage
   ${File} ..\msbuild\ dcompile.targets
   ${File} ..\msbuild\ dcompile.props
   ${File} ..\msbuild\ dcompile_defaults.props
+  ${File} ..\msbuild\ dub.props
+  ${File} ..\msbuild\ dub.targets
   ${File} ..\msbuild\ dmd.xml
   ${File} ..\msbuild\ ldc.xml
   ${File} ..\msbuild\ general_d.snippet
@@ -414,6 +448,16 @@ Section "Visual Studio package" SecPackage
   ${File} ..\bin\dbuild\release-v18_0\obj\ dbuild.18.13.dll
   ${File} ..\bin\dbuild\release-v18_0\obj\ dbuild.18.14.dll
   ${File} ..\bin\dbuild\release-v18_0\obj\ dbuild.18.15.dll
+  ${File} ..\bin\dbuild\release-v18_0\obj\ dbuild.18.16.dll
+  ${File} ..\bin\dbuild\release-v18_0\obj\ dbuild.18.17.dll
+  ${File} ..\bin\dbuild\release-v18_0\obj\ dbuild.18.18.dll
+  ${File} ..\bin\dbuild\release-v18_0\obj\ dbuild.18.19.dll
+  ${File} ..\bin\dbuild\release-v18_0\obj\ dbuild.18.20.dll
+  ${File} ..\bin\dbuild\release-v18_0\obj\ dbuild.18.21.dll
+  ${File} ..\bin\dbuild\release-v18_0\obj\ dbuild.18.22.dll
+  ${File} ..\bin\dbuild\release-v18_0\obj\ dbuild.18.23.dll
+  ${File} ..\bin\dbuild\release-v18_0\obj\ dbuild.18.24.dll
+  ${File} ..\bin\dbuild\release-v18_0\obj\ dbuild.18.25.dll
 !endif
   WriteRegStr HKLM "Software\${APPNAME}" "msbuild" $INSTDIR\msbuild
 !endif
@@ -551,6 +595,7 @@ ${MementoSection} "Install in VS 2010" SecVS2010
   ${SetOutPath} "$1${EXTENSION_DIR}"
   ${File} ..\nsis\Extensions\ extension.vsixmanifest
   ${File} ..\nsis\Extensions\ vdlogo.ico
+  ${CopyMefExtensions}
   ${AddItem} "$1${EXTENSION_DIR}"
   
   GetFullPathName /SHORT $0 $INSTDIR
@@ -578,6 +623,7 @@ ${MementoSection} "Install in VS 2012" SecVS2012
   ${SetOutPath} "$1${EXTENSION_DIR}"
   ${File} ..\nsis\Extensions\ extension.vsixmanifest
   ${File} ..\nsis\Extensions\ vdlogo.ico
+  ${CopyMefExtensions}
   ${AddItem} "$1${EXTENSION_DIR}"
   
   GetFullPathName /SHORT $0 $INSTDIR
@@ -607,10 +653,11 @@ ${MementoSection} "Install in VS 2013" SecVS2013
   RMDir /r '$1${EXTENSION_DIR_APP}'
   ExecWait '$SYSDIR\rundll32 "$INSTDIR\${DLLNAME}" WritePackageDef ${VS2013_REGISTRY_KEY} $1${EXTENSION_DIR}\visuald.pkgdef'
   ${AddItem} "$1${EXTENSION_DIR}\visuald.pkgdef"
-  
+
   ${SetOutPath} "$1${EXTENSION_DIR}"
   ${File} ..\nsis\Extensions_vs12\ extension.vsixmanifest
   ${File} ..\nsis\Extensions\ vdlogo.ico
+  ${CopyMefExtensions}
   ${AddItem} "$1${EXTENSION_DIR}"
 
   GetFullPathName /SHORT $0 $INSTDIR
@@ -652,6 +699,7 @@ ${MementoSection} "Install in VS 2015" SecVS2015
   ${SetOutPath} "$1${EXTENSION_DIR}"
   ${File} ..\nsis\Extensions_vs12\ extension.vsixmanifest
   ${File} ..\nsis\Extensions\ vdlogo.ico
+  ${CopyMefExtensions}
   ${AddItem} "$1${EXTENSION_DIR}"
 
   GetFullPathName /SHORT $0 $INSTDIR
@@ -694,6 +742,7 @@ ${MementoSection} "Install in VS 2017" SecVS2017
   ${SetOutPath} "$1${EXTENSION_DIR}"
   ${File} ..\nsis\Extensions_vs15\ extension.vsixmanifest
   ${File} ..\nsis\Extensions\ vdlogo.ico
+  ${CopyMefExtensions15}
   ${AddItem} "$1${EXTENSION_DIR}"
 
   GetFullPathName /SHORT $0 $INSTDIR
@@ -742,6 +791,7 @@ ${MementoSection} "Install in VS 2019" SecVS2019
   ${SetOutPath} "$1${EXTENSION_DIR}"
   ${File} ..\nsis\Extensions_vs15\ extension.vsixmanifest
   ${File} ..\nsis\Extensions\ vdlogo.ico
+  ${CopyMefExtensions15}
   ${AddItem} "$1${EXTENSION_DIR}"
 
   GetFullPathName /SHORT $0 $INSTDIR
@@ -2017,9 +2067,11 @@ enabled:
   ;------ MagoNatCC
   WriteRegStr ${VS_REGISTRY_ROOT}   "$1\${MAGO_EE_KEY}" "Language" "D" 
   WriteRegStr ${VS_REGISTRY_ROOT}   "$1\${MAGO_EE_KEY}" "Name" "D" 
+  ; for "Break When Value Changes" in the Locals/Watch context menu
+  WriteRegDWORD ${VS_REGISTRY_ROOT} "$1\${MAGO_EE_KEY}" "BreakWhenValueChanges" 1
   ; enable conditional breakpoints
-  WriteRegStr ${VS_REGISTRY_ROOT}   "$1\${MAGO_EE_KEY}\Engine" "0" "{449EC4CC-30D2-4032-9256-EE18EB41B62B}" 
-  WriteRegStr ${VS_REGISTRY_ROOT}   "$1\${MAGO_EE_KEY}\Engine" "1" "{92EF0900-2251-11D2-B72E-0000F87572EF}" 
+  WriteRegStr ${VS_REGISTRY_ROOT}   "$1\${MAGO_EE_KEY}\Engine" "0" "{449EC4CC-30D2-4032-9256-EE18EB41B62B}"
+  WriteRegStr ${VS_REGISTRY_ROOT}   "$1\${MAGO_EE_KEY}\Engine" "1" "{92EF0900-2251-11D2-B72E-0000F87572EF}"
 
   WriteRegStr ${VS_REGISTRY_ROOT}   "$1\Debugger\CodeView Compilers\68:*" "LanguageID" "${LANGUAGE_CLSID}"
   WriteRegStr ${VS_REGISTRY_ROOT}   "$1\Debugger\CodeView Compilers\68:*" "VendorID"   "${VENDOR_CLSID}"
@@ -2394,8 +2446,9 @@ Function InstallForVS2022
   ${AddItem} "$1${EXTENSION_DIR}\visuald.pkgdef"
 
   ${SetOutPath} "$1${EXTENSION_DIR}"
-  ${File} ..\nsis\Extensions_vs15\ extension.vsixmanifest
+  ${File} ..\nsis\Extensions_vs17\ extension.vsixmanifest
   ${File} ..\nsis\Extensions\ vdlogo.ico
+  ${CopyMefExtensions17}
   ${AddItem} "$1${EXTENSION_DIR}"
 
   GetFullPathName $0 $INSTDIR
@@ -2469,8 +2522,9 @@ Function InstallForVS2026
   ${AddItem} "$1${EXTENSION_DIR}\visuald.pkgdef"
 
   ${SetOutPath} "$1${EXTENSION_DIR}"
-  ${File} ..\nsis\Extensions_vs15\ extension.vsixmanifest
+  ${File} ..\nsis\Extensions_vs17\ extension.vsixmanifest
   ${File} ..\nsis\Extensions\ vdlogo.ico
+  ${CopyMefExtensions17}
   ${AddItem} "$1${EXTENSION_DIR}"
 
   GetFullPathName $0 $INSTDIR

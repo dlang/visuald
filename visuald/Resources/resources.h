@@ -59,6 +59,7 @@
 #define CmdCompileAndDbg 0x117
 #define CmdCompileAndAsm 0x118
 #define CmdDustMite      0x119
+#define CmdShowDisasm    0x12B
 
 #define CmdCollapseUnittest 0x120
 #define CmdCollapseDisabled 0x121
@@ -71,3 +72,10 @@
 
 #define CmdResetVDServer 0x126
 #define CmdStepOverForeach 0x127
+
+#define CmdStartCtfeDebug  0x128
+
+#define CmdConvertVcxproj     0x129
+#define CmdConvertAllVcxproj  0x12A
+
+#define CmdDubPackages        0x12C

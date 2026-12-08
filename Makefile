@@ -42,7 +42,7 @@ MSBUILD15 = "c:\Program Files (x86)\Microsoft Visual Studio\2019\Preview\MSBuild
 # CONFIG  = Release LDC
 CONFIG  = Release COFF32
 CONFIG_X64 = Release COFF32
-CONFIG_ARM64 = Release LDC ARM
+CONFIG_ARM64 = Release COFF32
 CONFIG_DMDSERVER = Release COFF32
 
 ##############################################################
@@ -65,7 +65,7 @@ visuald_vs_x64:
 	devenv visuald_vs10.sln /Project "VisualD"   /Build "$(CONFIG_X64)|x64"
 
 visuald_vs_arm64:
-	devenv visuald_vs10.sln /Project "VisualD"   /Build "$(CONFIG_ARM64)|x64"
+	devenv visuald_vs10.sln /Project "VisualD"   /Build "$(CONFIG_ARM64)|ARM64"
 
 visuald_test:
 	devenv visuald_vs10.sln /Project "VisualD"   /Build "TestDebug|Win32"
@@ -102,6 +102,12 @@ vdextension:
 
 vdext15:
 	cd vdextensions && $(MSBUILD) vdext15.csproj /p:Configuration=Release;Platform=AnyCPU $(MSBUILD_REBUILD)
+
+# MEF assembly for the VS 2022 and later search platform (Ctrl+T "Go to all").
+# Requires Microsoft.VisualStudio.Search, CoreUtility and System.Collections.Immutable
+# reference assemblies in vdextensions\assembly (see vdext17.csproj).
+vdext17:
+	cd vdextensions && $(MSBUILD) vdext17.csproj /p:Configuration=Release;Platform=AnyCPU $(MSBUILD_REBUILD)
 
 visualdwizard:
 	cd vdwizard && $(MSBUILD) VisualDWizard.csproj /p:Configuration=Release;Platform=AnyCPU $(MSBUILD_REBUILD)
@@ -195,14 +201,14 @@ dbuild17_all: dbuild17_0 dbuild17_1 dbuild17_2 dbuild17_3 dbuild17_4 dbuild17_5 
 dbuild18_0:
 	cd msbuild\dbuild && $(MSBUILD) dbuild.csproj /p:Configuration=Release-v18_0;Platform=AnyCPU $(MSBUILD_REBUILD)
 
-ASSEMBLYPATCHER = bin\AssemblyPatcher\Release\net10.0\AssemblyPatcher.exe
+ASSEMBLYPATCHER = bin\AssemblyPatcher\Release\net10.0\win-x64\AssemblyPatcher.exe
 DBUILD18_BIN = bin\dbuild\Release-v18_0\obj
 
 $(ASSEMBLYPATCHER):
-	cd msbuild\dbuild\AssemblyPatcher && dotnet build -c Release
+	cd msbuild\dbuild\AssemblyPatcher && dotnet build -r win-x64 -c Release
 
 dbuild18_all: dbuild18_0 $(ASSEMBLYPATCHER)
-	for %f in (1 2 3 4 5 6 7 8 9 10 11 12 13 14 15) do \
+	for %f in (1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25) do \
 	$(ASSEMBLYPATCHER) $(DBUILD18_BIN)\dbuild.18.0.dll Microsoft.Build.CPPTasks.Common 18.%f.0.0 $(DBUILD18_BIN)\dbuild.18.%f.dll
 
 dbuild18_2: dbuild18_0 $(ASSEMBLYPATCHER)
@@ -307,7 +313,7 @@ install_vs_no_vs2017:   install_modules fake_dparser cv2pdb mago magogc dbuild12
 
 install_vs_only_vs2017: install_modules dparser dparser_test cv2pdb_vs15 mago_vs15 magogc fake_dbuild12 fake_dbuild14 dbuild15 install_only
 
-install_modules: d_modules vdextension vdext15 visualdwizard dcxxfilt
+install_modules: d_modules vdextension vdext15 vdext17 visualdwizard dcxxfilt
 
 d_modules: prerequisites visuald_vs visuald_vs_x64 vdserver dmdserver
 

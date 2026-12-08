@@ -18,6 +18,7 @@ Major Features
 * Custom Project management
   - all DMD command line options accessible
   - support for GDC and LDC
+  - DUB package integration for VC projects (dub.json/dub.sdl)
   - support for resource compiler
   - custom build commands
   - pre/post custom build steps
@@ -34,10 +35,11 @@ Major Features
   - VS debugger extension providing D expression evaluation
   - integrates mago, a debug engine dedicated to D
   - integrates cv2pdb for debugging executables built with the Digital Mars toolchain
+  - CTFE debugger for stepping through code evaluated at compile time
 
 * Language Service
   - syntax highlighting with special version/debug and token string support
-  - underlining of syntactical errors 
+  - underlining of syntax errors 
   - semantic analysis for code completion, goto definition and tool tips
   - import statement completion
   - parameter info tooltips 
@@ -61,7 +63,7 @@ Major Features
   - disassembly view synchronized with source code
   
 * Supported Visual Studio versions
-  - VS 2008 - VS 2022, Community, Professional or Enterprise versions
+  - VS 2008 - VS 2026, Community, Professional or Enterprise versions
   
 * Includes tools to
   - convert some idl/h files of the Windows SDK to D

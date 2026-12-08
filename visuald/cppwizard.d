@@ -42,8 +42,12 @@ import core.thread;
 private IVsWindowFrame sWindowFrame;
 private	CppWizardPane sWizardPane;
 
+// The pane window is kept flush with its parent, because that window belongs to the
+// shell and is not painted with the current color scheme: a margin there could show
+// through as a light border. The space around the controls is added by the background
+// window, which is ours and is themed.
 const int  kPaneMargin = 0;
-const int  kBackMargin = 4;
+const int  kBackMargin = 12;
 
 class Cpp2D : Cpp2DConverter
 {
@@ -168,6 +172,7 @@ class CppWizardPane : DisposingComObject, IVsWindowPane
 		mixin(LogCallMix2);
 
 		_wndParent = new Window(hwndParent);
+		_wndParent.watchSize(&CppWizardPane._OnParentResize);
 		_wndBack = new CppWizardWindowBack(_wndParent, this);
 
 		BOOL fHandled;
@@ -180,8 +185,8 @@ class CppWizardPane : DisposingComObject, IVsWindowPane
 	HRESULT GetDefaultSize(/+[out]+/ SIZE *psize)
 	{
 		mixin(LogCallMix2);
-		psize.cx = 300;
-		psize.cy = 200;
+		psize.cx = scaleSystemPixels(520);
+		psize.cy = scaleSystemPixels(380);
 		return S_OK;
 	}
 	HRESULT ClosePane()
@@ -455,6 +460,10 @@ private:
 		_wndSave        = new Button(_wndBack, "&Save", IDC_WIZ_SAVE);
 		_wndConvert     = new Button(_wndBack, "&Convert", IDC_WIZ_CONVERT);
 
+		_createTips();
+
+		_wndBack.applyTheme();
+
 		_OptionsToDialog();
 
 		RECT r;
@@ -462,6 +471,39 @@ private:
 		_layoutViews(r.right - r.left, r.bottom - r.top);
 		// _InitializeToolbar();
 		return S_OK;
+	}
+
+	// The hints shown while the mouse rests on one of the controls
+	void _createTips()
+	{
+		_wndInputType.setTip("What to convert.  Input files converts the files listed below and writes the result to " ~
+			"the output directory, the other two replace the text in the editor.");
+		_wndFilesText.setTip("Filename patterns to convert.  Prefix a pattern with '+' to recurse into subdirectories, " ~
+			"or with '-' to exclude the files it matches again.");
+		_wndCodeHdrText.setTip("The header to write into each output file.  MODULENAME is replaced by the module name of " ~
+			"the generated file, and a module statement is prepended if the header does not contain one.");
+		_wndKeywordPrefixText.setTip("The text to put in front of identifiers that are keywords in D but not in C++.");
+		_wndPackagePrefixText.setTip("The package identifier to put in front of the module names of the output files.");
+		_wndOutputDirText.setTip("The directory to write the converted files to.");
+		_wndInputDirText.setTip("The directory that the file specifications below are relative to.");
+		_wndReplacePreText.setTip("Rules applied after the preprocessor has run, before the text is parsed.  Each one has " ~
+			"the form [filename-pattern::] search-pattern => replacement, following the Token Search and Replace " ~
+			"window.  A trailing backslash splices a rule across two lines.");
+		_wndReplacePostText.setTip("Rules applied to the converted code, after the reorganization of the syntax tree.");
+		_wndWriteIntermediate.setTip("Writes the text of each conversion step to the subdirectories pass1 and pass2 of the " ~
+			"output directory, to show where a conversion goes wrong.");
+		_wndVersionsText.setTip("Preprocessor conditionals are translated to static if conditions, except for the " ~
+			"identifiers listed here, which become version conditions.");
+		_wndExpansionsText.setTip("Only the preprocessor identifiers listed here are expanded, all other directives are " ~
+			"translated to D code.  Without an assignment, the first definition in the input is used.  Expanding a " ~
+			"conditional keeps only the code path it selects.");
+		_wndValueTypesText.setTip("Names of types with value semantics.  Telling the converter about types it does not " ~
+			"know helps it parse the code, and decides whether an indirection is removed from a pointer declaration.");
+		_wndClassTypesText.setTip("Names of types with reference semantics, with the same effect as the value types " ~
+			"beside them.");
+		_wndLoad.setTip("Reads the settings of the dialog from a configuration file.");
+		_wndSave.setTip("Writes the settings to a configuration file, which the command line converter cpp2d can read.");
+		_wndConvert.setTip("Converts the input according to the settings above.");
 	}
 
 	LRESULT _OnDestroy(UINT uiMsg, WPARAM wParam, LPARAM lParam, ref BOOL fHandled)
@@ -503,19 +545,39 @@ private:
 							 r.right - r.left - 2*kPaneMargin, r.bottom - r.top - 2*kPaneMargin);
 	}
 
+	// Called for each size change of the parent window, through a subclass procedure.
+	// Resizing the pane window here lays out the controls while the tool window is
+	// dragged, instead of only when the shell gets round to polling the pane.
+	extern(D) void _OnParentResize()
+	{
+		_CheckSize();
+	}
+
 	// Adjust child control sizes
 	void _layoutViews(int cw, int ch)
 	{
-		int top = kBackMargin; // kToolBarAtTop ? kToolBarHeight : 1;
-		int bot = ch - kBackMargin;
+		if(!_wndInputType)
+			return;
+
+		// The metrics below are written for 96 dpi, while the window is sized in
+		// physical pixels and the font is scaled for the display
+		HWND hwndBack = _wndBack.hwnd;
+		int margin = scalePixels(hwndBack, kBackMargin);
+		int top = margin; // kToolBarAtTop ? kToolBarHeight : 1;
+		int bot = ch - margin;
 		int lineh = mTextHeight;
-		int combh = mTextHeight + 4;
-		int lblspacing = 1;
-		int spacing = 3;
+		int combh = mTextHeight + scalePixels(hwndBack, 4);
+		int lblspacing = scalePixels(hwndBack, 1);
+		int spacing = scalePixels(hwndBack, 3);
 		int btnw = mTextWidth * 10;
-		int btnh = mTextHeight + 6;
-		int x = kBackMargin;
-		int w = cw - 2 * kBackMargin;
+		int btnh = mTextHeight + scalePixels(hwndBack, 6);
+		int x = margin;
+		int w = cw - 2 * margin;
+
+		// Keep the previous layout if the window is too small to hold the controls
+		// without overlapping them, which can happen while the tool window is dragged.
+		if(cw < mTextWidth * 20 || ch < 6 * lineh + 2 * combh)
+			return;
 
 		// ##InputType######## ##KWPrefex###
 		// ##OutputDir######## X Add2Startup
@@ -565,7 +627,7 @@ private:
 		_wndFilesText.setRect(x, top, tw - spacing, txth);   top += txth + spacing;
 
 		_wndOutputDirLabel.setRect(x,           top, lblwidth, lineh);
-		_wndOutputDirText.setRect(x + lblwidth, top, w - kwpwidth - lblwidth - 10, lineh);
+		_wndOutputDirText.setRect(x + lblwidth, top, w - kwpwidth - lblwidth - scalePixels(hwndBack, 10), lineh);
 		_wndWriteIntermediate.setRect(w - kwpwidth, top, kwpwidth, lineh);
 		top += lineh + spacing + spacing;
 
@@ -600,6 +662,10 @@ private:
 	{
 		// Skip the CComCompositeControl handling
 		// CComControl<CFlatSolutionExplorer, CAxDialogImpl<CFlatSolutionExplorer>>::OnSetFocus(uiMsg, wParam, lParam, fHandled);
+
+		// The IDE does not announce a change of the color scheme, so pick up the
+		// current colors when the window becomes active
+		Package.GetGlobalOptions().applyToolWindowTheme();
 
 		if(_wndFilesText)
 		{

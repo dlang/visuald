@@ -18,6 +18,7 @@ import visuald.fileutil;
 import visuald.wmmsg;
 import visuald.register;
 import visuald.dpackage;
+import visuald.config;
 import visuald.intellisense;
 import visuald.dimagelist;
 
@@ -267,8 +268,9 @@ class SearchPane : DisposingComObject, IVsWindowPane
 	HRESULT GetDefaultSize(/+[out]+/ SIZE *psize)
 	{
 		mixin(LogCallMix2);
-		psize.cx = 300;
-		psize.cy = 200;
+		// Written for 96 dpi, as the window does not exist to be measured yet
+		psize.cx = scaleSystemPixels(480);
+		psize.cy = scaleSystemPixels(320);
 		return S_OK;
 	}
 	HRESULT ClosePane()
@@ -501,6 +503,13 @@ private:
 				return _OnFileListHdrItemChanged(wParam, nmhdr, fHandled);
 			if (nmhdr.idFrom == IDC_TOOLBAR && nmhdr.code == TBN_GETINFOTIP)
 				return _OnToolbarGetInfoTip(wParam, nmhdr, fHandled);
+			// The tooltip of the toolbar asks for the text of the button under the mouse
+			if((nmhdr.code == TBN_GETDISPINFOW || nmhdr.code == TTN_GETDISPINFOW)
+			&& _wndToolbar && _wndToolbar.onTipNotify(nmhdr))
+			{
+				fHandled = TRUE;
+				return 0;
+			}
 			break;
 		default:
 			break;
@@ -698,18 +707,20 @@ private:
 	HRESULT _CreateSortImageList(out HIMAGELIST phiml)
 	{
 		// Create an image list for the sort direction indicators
-		HIMAGELIST himl = ImageList_Create(c_cxSortIcon, c_cySortIcon, ILC_COLORDDB | ILC_MASK, 2, 1);
+		int cx = scalePixels(_wndBack.hwnd, c_cxSortIcon);
+		int cy = scalePixels(_wndBack.hwnd, c_cySortIcon);
+		HIMAGELIST himl = ImageList_Create(cx, cy, ILC_COLORDDB | ILC_MASK, 2, 1);
 		HRESULT hr = himl ? S_OK : E_OUTOFMEMORY;
 		if (SUCCEEDED(hr))
 		{
-			HICON hicn = cast(HICON)LoadImage(getInstance(), MAKEINTRESOURCE(IDI_DESCENDING), IMAGE_ICON, c_cxSortIcon, c_cySortIcon, LR_DEFAULTCOLOR | LR_SHARED);
+			HICON hicn = cast(HICON)LoadImage(getInstance(), MAKEINTRESOURCE(IDI_DESCENDING), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR | LR_SHARED);
 			hr = hicn ? S_OK : HResultFromLastError();
 			if (SUCCEEDED(hr))
 			{
 				hr = ImageList_ReplaceIcon(himl, -1, hicn) != -1 ? S_OK : E_FAIL;
 				if (SUCCEEDED(hr))
 				{
-					hicn = cast(HICON)LoadImage(getInstance(), MAKEINTRESOURCE(IDI_ASCENDING), IMAGE_ICON, c_cxSortIcon, c_cySortIcon, LR_DEFAULTCOLOR | LR_SHARED);
+					hicn = cast(HICON)LoadImage(getInstance(), MAKEINTRESOURCE(IDI_ASCENDING), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR | LR_SHARED);
 					hr = hicn ? S_OK : HResultFromLastError();
 					if (SUCCEEDED(hr))
 					{
@@ -860,11 +871,28 @@ private:
 	enum int c_cxToolbarIcon = 16;
 	enum int c_cyToolbarIcon = 15;
 
+	// The icons are stored for a 96 dpi display and loaded at the size of the
+	// current display.
+	int _toolbarIconWidth()
+	{
+		return scalePixels(_wndBack.hwnd, c_cxToolbarIcon);
+	}
+	int _toolbarIconHeight()
+	{
+		return scalePixels(_wndBack.hwnd, c_cyToolbarIcon);
+	}
+	int _toolBarHeight()
+	{
+		return scalePixels(_wndBack.hwnd, kToolBarHeight);
+	}
+
 	HRESULT _CreateToolbarImageList(out HIMAGELIST phiml)
 	{
 		// Create an image list for the sort direction indicators
+		int cx = _toolbarIconWidth();
+		int cy = _toolbarIconHeight();
 		int icons = IDR_LAST - IDR_FIRST + 1;
-		HIMAGELIST himl = ImageList_Create(c_cxToolbarIcon, c_cyToolbarIcon, ILC_COLORDDB | ILC_MASK, icons, 1);
+		HIMAGELIST himl = ImageList_Create(cx, cy, ILC_COLORDDB | ILC_MASK, icons, 1);
 		HRESULT hr = himl ? S_OK : E_OUTOFMEMORY;
 		if (SUCCEEDED(hr))
 		{
@@ -872,7 +900,7 @@ private:
 			for (int i = IDR_FIRST; i <= IDR_LAST && SUCCEEDED(hr); i++)
 			{
 				HICON hicn = cast(HICON)LoadImage(getInstance(), MAKEINTRESOURCE(i),
-												  IMAGE_ICON, c_cxToolbarIcon, c_cyToolbarIcon, LR_DEFAULTCOLOR | LR_SHARED);
+												  IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR | LR_SHARED);
 				hr = hicn ? S_OK : HResultFromLastError();
 				if (SUCCEEDED(hr))
 				{
@@ -905,14 +933,16 @@ private:
 			hr = _wndToolbar.hwnd ? S_OK : E_FAIL;
 			if (SUCCEEDED(hr))
 			{
-				_wndToolbar.setRect(kBackMargin, kBackMargin, 100, kToolBarHeight);
+				_wndToolbar.setRect(kBackMargin, kBackMargin, 100, _toolBarHeight());
 				_wndToolbar.SendMessage(TB_SETIMAGELIST, 0, cast(LPARAM)_himlToolbar);
 
 				TBBUTTON btn2 = { 10, 11, TBSTATE_ENABLED, 1, [0,0], 0, 0 };
 
 				TBBUTTON initButton(int id, ubyte style)
 				{
-					return TBBUTTON(id < 0 ? 10 : id - IDR_FIRST, id, TBSTATE_ENABLED, style, TBBUTTON.bReserved.init, 0, 0);
+					// Without a string of its own the toolbar asks the window for the text
+					// of the tooltip of the button, see ToolBar.onTipNotify.
+					return TBBUTTON(id < 0 ? 10 : id - IDR_FIRST, id, TBSTATE_ENABLED, style, TBBUTTON.bReserved.init, 0, -1);
 				}
 				static const TBBUTTON[] s_tbb = [
 					initButton(IDR_SEARCHFILE,        BTNS_CHECKGROUP),
@@ -931,6 +961,7 @@ private:
 				hr = _wndToolbar.SendMessage(TB_ADDBUTTONS, s_tbb.length, cast(LPARAM)s_tbb.ptr) ? S_OK : E_FAIL;
 				if (SUCCEEDED(hr))
 				{
+					_wndToolbar.setTipProvider(&this._toolbarTip);
 					hr = _InitializeSwitches();
 				}
 			}
@@ -1012,7 +1043,7 @@ private:
 		if (SUCCEEDED(_InitializeViewState()))
 		{
 			_wndFileWheel = new Text(_wndBack, "", IDC_FILEWHEEL);
-			int top = kToolBarAtTop ? kToolBarHeight : 1;
+			int top = kToolBarAtTop ? _toolBarHeight() : 1;
 			_wndFileWheel.setRect(kBackMargin, top + 2 + kBackMargin, 185, mTextHeight);
 			_wndFileList = new ListView(_wndBack, LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | LVS_SHAREIMAGELISTS | WS_BORDER | WS_TABSTOP,
 			                            0, IDC_FILELIST);
@@ -1032,9 +1063,20 @@ private:
 			_InitializeFileList();
 
 			_InitializeToolbar();
+			_createTips();
+
+			// The pane is a plain Win32 window that would stay light gray in a dark
+			// IDE, so let it follow the color scheme as well
+			_wndBack.enableThemeColors();
 		}
 		//return CComCompositeControl<CFlatSolutionExplorer>::OnInitDialog(uiMsg, wParam, lParam, fHandled);
 		return S_OK;
+	}
+
+	void _createTips()
+	{
+		_wndFileWheel.setTip("Enter the name, or a part of it, of a file or symbol to search for, " ~
+			"and press Enter to open it.\nThe list below shows all matches.");
 	}
 
 	LRESULT _OnCalcSize(UINT uiMsg, WPARAM wParam, LPARAM lParam, ref BOOL fHandled)
@@ -1064,7 +1106,7 @@ private:
 		// - File List stretches to fit horizontally and vertically but the topleft coordinate is fixed
 		// - Toolbar autosizes along the bottom
 
-		_wndToolbar.setRect(kBackMargin, kBackMargin, cx - 2 * kBackMargin, kToolBarHeight);
+		_wndToolbar.setRect(kBackMargin, kBackMargin, cx - 2 * kBackMargin, _toolBarHeight());
 
 		RECT rcFileWheel;
 		if (_wndFileWheel.GetWindowRect(&rcFileWheel))
@@ -1077,7 +1119,7 @@ private:
 			{
 				_wndBack.ScreenToClient(&rcFileList);
 				rcFileList.right = cx - kBackMargin;
-				rcFileList.bottom = cy - (kToolBarAtTop ? 0 : kToolBarHeight) - kBackMargin;
+				rcFileList.bottom = cy - (kToolBarAtTop ? 0 : _toolBarHeight()) - kBackMargin;
 				_wndFileList.SetWindowPos(null, &rcFileList, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 			}
 		}
@@ -1088,6 +1130,10 @@ private:
 	{
 		// Skip the CComCompositeControl handling
 		// CComControl<CFlatSolutionExplorer, CAxDialogImpl<CFlatSolutionExplorer>>::OnSetFocus(uiMsg, wParam, lParam, fHandled);
+
+		// The IDE does not announce a change of the color scheme, so pick up the
+		// current colors when the window becomes active
+		Package.GetGlobalOptions().applyToolWindowTheme();
 
 		if(_wndFileWheel)
 		{
@@ -1892,6 +1938,15 @@ else
 
 	void _SetAlternateRowColor()
 	{
+		// When the list paints its rows in the colors of the current color scheme,
+		// a light gray row would stick out, so use a shade of the list background.
+		COLORREF bg = cast(COLORREF)_wndFileList.SendMessage(LVM_GETBKCOLOR);
+		if(bg != CLR_NONE && isDarkColor(bg))
+		{
+			_crAlternate = alternateRowColor(bg);
+			return;
+		}
+
 		COLORREF cr = GetSysColor(COLOR_HIGHLIGHT);
 		BYTE r = GetRValue(cr);
 		BYTE g = GetGValue(cr);
@@ -1997,46 +2052,44 @@ else
 		return 0;
 	}
 
-	LRESULT _OnToolbarGetInfoTip(WPARAM idCtrl, ref NMHDR *pnmh, ref BOOL fHandled)
+	// The hint for a toolbar button, shown in the status bar of the shell while the
+	// mouse rests on the button, and in the tooltip of the button.
+	extern(D) string _toolbarTip(int id)
 	{
-		NMTBGETINFOTIP *pnmtbgit = cast(NMTBGETINFOTIP *)pnmh;
-		string tip;
-		switch(pnmtbgit.iItem)
+		switch(id)
 		{
 		case IDR_COMBINECOLUMNS:
 			if(_iqp.searchFile)
-				tip = "Toggle single/double column display of name and path";
+				return "Toggle single/double column display of name and path";
 			else
-				tip = "Toggle single/double column display of name and type";
-			break;
+				return "Toggle single/double column display of name and type";
 		case IDR_ALTERNATEROWCOLOR:
-			tip = "Toggle alternating row background color";
-			break;
+			return "Toggle alternating row background color";
 		case IDR_GROUPBYKIND:
-			tip = "Grouped display by kind";
-			break;
+			return "Grouped display by kind";
 		case IDR_CLOSEONRETURN:
-			tip = "Close search window when item selected or focus lost";
-			break;
+			return "Close search window when item selected or focus lost";
 		case IDR_WHOLEWORD:
-			tip = "Match whole word only";
-			break;
+			return "Match whole word only";
 		case IDR_CASESENSITIVE:
-			tip = "Match case insensitive";
-			break;
+			return "Match case insensitive";
 		case IDR_REGEXP:
-			tip = "Match by regular expression";
-			break;
+			return "Match by regular expression";
 		case IDR_SEARCHFILE:
-			tip = "Search for file in solution";
-			break;
+			return "Search for file in solution";
 		case IDR_SEARCHSYMBOL:
-			tip = "Search for symbol in solution";
-			break;
+			return "Search for symbol in solution";
 		default:
 			break;
 		}
-		wstring wtip = toUTF16(tip) ~ '\000';
+		return null;
+	}
+
+	LRESULT _OnToolbarGetInfoTip(WPARAM idCtrl, ref NMHDR *pnmh, ref BOOL fHandled)
+	{
+		NMTBGETINFOTIP *pnmtbgit = cast(NMTBGETINFOTIP *)pnmh;
+		string tip = _toolbarTip(pnmtbgit.iItem);
+		wstring wtip = toUTF16(tip ? tip : "") ~ '\000';
 		int cnt = min(wtip.length, pnmtbgit.cchTextMax);
 		pnmtbgit.pszText[0..cnt] = wtip.ptr[0..cnt];
 		fHandled = TRUE;
@@ -2097,6 +2150,8 @@ class SolutionItem //: IUnknown
 	string GetScope() const { return def.inScope; }
 	string GetType() const { return def.type; }
 	string GetKind() const { return def.kind; }
+	// The parameters of a function, null for the symbols that are not functions.
+	string GetArguments() const { return def.GetArguments(); }
 	long GetSize() const { return 0; }
 	const(SysTime) GetModified() const { return _modifiedDate; }
 
@@ -2431,4 +2486,455 @@ private:
 	TYPECACHEINFO[string] _mapTypes;
 	HIMAGELIST _himl;
 };
+
+////////////////////////////////////////////////////////////////////////
+// Search helper for the "Code Search" provider implemented in vdext17.dll.
+//
+// The search platform creates its providers on a thread pool thread, while the
+// solution object model and the library symbol tables may only be accessed
+// from the UI thread. The provider sends a WM_COPYDATA request to a message
+// only window that is created with the package, which answers it synchronously.
+// The window class name, the message, the dwData values and the layout of
+// SearchHelperRequest are the contract with the managed SearchHelper in
+// vdextensions\searchsource.cs.
+
+enum : uint
+{
+	kSearchHelperFiles         = 1 << 0, // search solution files instead of symbols
+	kSearchHelperWholeWord     = 1 << 1,
+	kSearchHelperCaseSensitive = 1 << 2,
+	kSearchHelperRegExp        = 1 << 3,
+}
+
+// dwData of the COPYDATASTRUCT, which also tells the handler how to interpret
+// the value returned from the message:
+// kSearchHelperSearch - searches pattern, returns the results as a BSTR
+//                       allocated on the UI thread, or NULL if there are none
+// kSearchHelperOpen   - opens path at line, returns an HRESULT
+enum : uint
+{
+	kSearchHelperSearch = 1,
+	kSearchHelperOpen   = 2,
+}
+
+// WM_COPYDATA transfers the request as a block of bytes, so the record must not
+// contain pointers or GC references. The strings follow it as UTF-16 code units
+// without terminating zero, in the order pattern, path and scope, and are only
+// valid while the message is being processed.
+// The layout is mirrored by the managed SearchHelperRequest in
+// vdextensions\searchsource.cs.
+struct SearchHelperRequest
+{
+	uint kind;          // kSearchHelperSearch or kSearchHelperOpen
+	uint flags;         // kSearchHelper* flags
+	int line;
+	int maxResults;
+	int patternLength;  // number of UTF-16 code units
+	int pathLength;
+	int scopeLength;
+	int reserved;
+}
+
+// The managed side mirrors this layout, so make sure it stays predictable.
+static assert(SearchHelperRequest.sizeof == 32);
+
+// Executes the request on the UI thread. strings points to the characters that
+// follow the record, and the value returned is what the managed caller
+// interprets as described for kind.
+LRESULT runSearchHelperRequest(const(SearchHelperRequest)* req, const(wchar)* strings)
+{
+	const(wchar)* path = strings + req.patternLength;
+	const(wchar)* scop = path + req.pathLength;
+	try
+	{
+		switch(req.kind)
+		{
+		case kSearchHelperSearch:
+			return cast(LRESULT) searchResults(toUTF8(to_wstring(strings, req.patternLength)),
+				req.flags, req.maxResults);
+
+		case kSearchHelperOpen:
+			return cast(LRESULT) OpenFileInSolutionWithScope(
+				toUTF8(to_wstring(path, req.pathLength)), req.line, 0,
+				req.scopeLength ? toUTF8(to_wstring(scop, req.scopeLength)) : null, true);
+
+		default:
+			return cast(LRESULT) E_INVALIDARG;
+		}
+	}
+	catch(Throwable t)
+	{
+		// A failure must not look like the address of a BSTR to the caller.
+		OutputDebugLog("search helper request failed: " ~ t.toString());
+		return req.kind == kSearchHelperOpen ? cast(LRESULT) E_FAIL : 0;
+	}
+}
+
+// Returns the results as '\n' separated records of '\t' separated fields:
+// name, kind, filename, line, type, scope, absolute filename, arguments
+//
+// The file names of the symbol tables are the ones the compiler reported, which
+// usually are relative to the project the symbols were compiled from. The Code
+// Search window wants to preview the file of a result and needs an absolute path
+// for that, so the resolved path is added as an extra field. It is empty for the
+// results whose file cannot be found, such as the pseudo files of mixins.
+// The arguments are the parameters of a function as they are declared in the
+// source. The field is left out for the symbols that are not functions, so that
+// the records of an older version of visuald.dll can still be read.
+BSTR searchResults(string pattern, uint flags, int maxResults)
+{
+	string[] baseDirs;     // folders the relative file names can be relative to
+	string[] solutionDirs; // lower case folders of the solution and its projects
+	bool foldersRead;
+	string[string] fullPaths;
+
+	void readFolders()
+	{
+		if(foldersRead)
+			return;
+		foldersRead = true;
+
+		SearchFolders folders = searchFolders();
+		baseDirs = folders.baseDirs;
+		foreach(dir; folders.solutionDirs)
+			solutionDirs ~= toLower(dir);
+	}
+
+	string fullPath(string path)
+	{
+		if(path.length == 0 || isAbsolute(path))
+			return path;
+
+		if(string* p = path in fullPaths)
+			return *p;
+
+		readFolders();
+
+		string full;
+		foreach(dir; baseDirs)
+		{
+			string file = makeFilenameCanonical(path, dir);
+			if(exists(file))
+			{
+				full = file;
+				break;
+			}
+		}
+		fullPaths[path] = full;
+		return full;
+	}
+
+	// The bonus for a result in a folder of the solution: that symbol is more likely
+	// the one the query is about than the same name in the symbol tables of the
+	// compiler or in the SDK headers.
+	int solutionBonus(string path)
+	{
+		if(path.length == 0)
+			return 0;
+
+		readFolders();
+		string lowerPath = toLower(path);
+		foreach(dir; solutionDirs)
+			if(lowerPath.startsWith(dir))
+				return kSolutionMatchBonus;
+		return 0;
+	}
+
+	INDEXQUERYPARAMS iqp;
+	iqp.colidSort = COLUMNID.NAME;
+	iqp.fSortAscending = true;
+	iqp.colidGroup = COLUMNID.NONE;
+	iqp.searchFile = (flags & kSearchHelperFiles) != 0;
+	iqp.wholeWord = (flags & kSearchHelperWholeWord) != 0;
+	iqp.caseSensitive = (flags & kSearchHelperCaseSensitive) != 0;
+	iqp.useRegExp = (flags & kSearchHelperRegExp) != 0;
+
+	ItemArray arr;
+	if(new SolutionItemIndex().Search(pattern, &iqp, &arr) != S_OK || !arr)
+	{
+		OutputDebugLog("search helper found no match for " ~ pattern);
+		return null;
+	}
+
+	// The Code Search window only shows the first results it is given, so the ones
+	// dropped here have to be the least relevant matches rather than the ones that
+	// happen to sort last. A query such as "init" matches thousands of symbols, and
+	// returning the alphabetically first 200 of them leaves no room for the members
+	// actually named "init".
+	int matchScore(SolutionItem item)
+	{
+		return searchMatchScore(item.GetName(), pattern) +
+			solutionBonus(fullPath(item.GetFullPath()));
+	}
+	RankedSearchItem[] ranked = rankSearchItems(arr, &matchScore);
+	int count = cast(int)ranked.length;
+	if(maxResults > 0 && count > maxResults)
+		count = maxResults;
+
+	bool first = true;
+	Appender!string app = appender!string;
+	for(int i = 0; i < count; i++)
+	{
+		SolutionItem item = ranked[i].item;
+		if(!item)
+			continue;
+
+		if(!first)
+			app.put('\n');
+		first = false;
+
+		app.put(sanitizeField(item.GetName()));
+		app.put('\t');
+		app.put(sanitizeField(item.GetKind()));
+		app.put('\t');
+		app.put(sanitizeField(item.GetFullPath()));
+		app.put('\t');
+		app.put(to!string(item.GetLine()));
+		app.put('\t');
+		app.put(sanitizeField(item.GetType()));
+		app.put('\t');
+		app.put(sanitizeField(item.GetScope()));
+		app.put('\t');
+		app.put(sanitizeField(fullPath(item.GetFullPath())));
+		if(string args = item.GetArguments())
+		{
+			app.put('\t');
+			app.put(sanitizeField(args));
+		}
+	}
+
+	OutputDebugLog("search helper answered " ~ to!string(count) ~ " of " ~
+		to!string(ranked.length) ~ " matches for " ~ pattern);
+	return allocBSTR(app.data);
+}
+
+private struct RankedSearchItem
+{
+	SolutionItem item;
+	int score;
+}
+
+// The score a result from the solution gets on top of its name match score. It is
+// smaller than the difference between two groups of name matches, so that it only
+// orders results matching the query equally well.
+private enum int kSolutionMatchBonus = 60;
+
+// Orders the matches by the score matchScore reports for them, the ones with the
+// same score by their name and path.
+private RankedSearchItem[] rankSearchItems(ItemArray arr, scope int delegate(SolutionItem) matchScore)
+{
+	int count = arr.GetCount();
+	RankedSearchItem[] ranked;
+	ranked.length = count;
+	for(int i = 0; i < count; i++)
+	{
+		SolutionItem item = arr.GetItem(i);
+		ranked[i] = RankedSearchItem(item, item ? matchScore(item) : -1);
+	}
+
+	sort!((ref RankedSearchItem a, ref RankedSearchItem b) {
+		if(a.item is b.item)
+			return false;
+		if(!a.item)
+			return false;
+		if(!b.item)
+			return true;
+		if(a.score != b.score)
+			return a.score > b.score;
+		string an = a.item.GetName();
+		string bn = b.item.GetName();
+		if(an != bn)
+			return an < bn;
+		return a.item.GetFullPath() < b.item.GetFullPath();
+	})(ranked);
+
+	return ranked;
+}
+
+// How well a name matches the query: an exact match, a match of the prefix of the
+// name, a match at the start of a word of a camel case or underscore separated
+// name, and a plain substring match ordered by the position of the match.
+private int searchMatchScore(string name, string pattern)
+{
+	if(name.length == 0 || pattern.length == 0)
+		return 0;
+
+	string lowerName = toLower(name);
+	string lowerPattern = toLower(pattern);
+	if(lowerName == lowerPattern)
+		return 1000;
+
+	if(lowerName.startsWith(lowerPattern))
+		return 900;
+
+	ptrdiff_t pos = indexOf(lowerName, lowerPattern);
+	if(pos < 0)
+		return 0;
+
+	bool wordStart = pos > 0 && (name[cast(size_t)pos - 1] == '_' || name[cast(size_t)pos - 1] == '.' ||
+		name[cast(size_t)pos - 1] == ' ' || name[cast(size_t)pos - 1] == '-');
+	bool camelHump = pos > 0 && name[cast(size_t)pos] >= 'A' && name[cast(size_t)pos] <= 'Z' &&
+		((name[cast(size_t)pos - 1] >= 'a' && name[cast(size_t)pos - 1] <= 'z') ||
+		 (name[cast(size_t)pos - 1] >= '0' && name[cast(size_t)pos - 1] <= '9'));
+
+	int offset = min(cast(int)pos, 100);
+	if(wordStart || camelHump)
+		return 800 - offset;
+	return 500 - offset;
+}
+
+// The folders the relative file names of the symbol tables can be relative to:
+// the folders of the projects of the solution, the folder of the solution itself,
+// and the import paths of the global options. The folders of the solution are
+// listed separately to prefer the symbols of the solution over the ones described
+// by the symbol tables of the compiler.
+private struct SearchFolders
+{
+	string[] baseDirs;
+	string[] solutionDirs;
+}
+
+private SearchFolders searchFolders()
+{
+	SearchFolders folders;
+
+	auto srpSolution = queryService!(IVsSolution);
+	if(!srpSolution)
+		return folders;
+	scope(exit) release(srpSolution);
+
+	IEnumHierarchies pEnum;
+	if(srpSolution.GetProjectEnum(EPF_LOADEDINSOLUTION, &GUID_NULL, &pEnum) == S_OK)
+	{
+		scope(exit) release(pEnum);
+		IVsHierarchy pHierarchy;
+		while(pEnum.Next(1, &pHierarchy, null) == S_OK)
+		{
+			scope(exit) release(pHierarchy);
+			BSTR name;
+			if(pHierarchy.GetCanonicalName(VSITEMID_ROOT, &name) == S_OK && name)
+			{
+				string projectfile = detachBSTR(name);
+				if(projectfile.length)
+				{
+					string dir = makeDirnameCanonical(dirName(projectfile), null);
+					addunique(folders.baseDirs, dir);
+					addunique(folders.solutionDirs, dir);
+				}
+			}
+		}
+	}
+
+	string solutionfile = GetSolutionFilename();
+	if(solutionfile.length)
+	{
+		string dir = makeDirnameCanonical(dirName(solutionfile), null);
+		addunique(folders.baseDirs, dir);
+		addunique(folders.solutionDirs, dir);
+	}
+
+	foreach(imp; Package.GetGlobalOptions().getImportPaths(Compiler.DMD))
+		addunique(folders.baseDirs, makeDirnameCanonical(imp, null));
+
+	return folders;
+}
+
+// tabs and line breaks are field separators and must not show up in a field
+private string sanitizeField(string s)
+{
+	bool replace = false;
+	foreach(char c; s)
+		if(c == '\t' || c == '\n' || c == '\r')
+		{
+			replace = true;
+			break;
+		}
+	if(!replace)
+		return s;
+
+	char[] res = new char[s.length];
+	foreach(size_t i, char c; s)
+		res[i] = (c == '\t' || c == '\n' || c == '\r') ? ' ' : c;
+	return cast(string)res;
+}
+
+// search helper window
+//
+// The managed provider looks the window up through FindWindowEx with HWND_MESSAGE
+// as parent, so the class name and the WM_COPYDATA message are part of the
+// contract with vdextensions\searchsource.cs.
+
+__gshared HWND g_searchHelperWnd;
+
+private immutable wchar[] s_searchHelperClassName = "VisualDSearchHelper"w;
+
+extern(Windows)
+LRESULT searchHelperWndProc(HWND hWnd, uint uMsg, WPARAM wParam, LPARAM lParam)
+{
+	if(uMsg == WM_COPYDATA)
+	{
+		COPYDATASTRUCT* cds = cast(COPYDATASTRUCT*) lParam;
+		if(cds && cds.cbData >= SearchHelperRequest.sizeof)
+		{
+			const(SearchHelperRequest)* req = cast(const(SearchHelperRequest)*) cds.lpData;
+			if(const(wchar)* strings = searchHelperStrings(req, cds))
+				return runSearchHelperRequest(req, strings);
+		}
+		return 0;
+	}
+	return DefWindowProcW(hWnd, uMsg, wParam, lParam);
+}
+
+// The strings follow the record, but only if the data that was sent really
+// covers the lengths the request announces.
+private const(wchar)* searchHelperStrings(const(SearchHelperRequest)* req, const(COPYDATASTRUCT)* cds)
+{
+	if(req.patternLength < 0 || req.pathLength < 0 || req.scopeLength < 0)
+		return null;
+	long total = cast(long)req.patternLength + req.pathLength + req.scopeLength;
+	size_t available = (cds.cbData - SearchHelperRequest.sizeof) / wchar.sizeof;
+	if(total > available)
+		return null;
+	return cast(const(wchar)*) (cast(const(ubyte)*) cds.lpData + SearchHelperRequest.sizeof);
+}
+
+// Called on the UI thread when the package is loaded
+void initSearchHelperWnd()
+{
+	if(g_searchHelperWnd)
+		return;
+
+	WNDCLASSW wc = WNDCLASSW.init; // the fields that are not set must be null
+	wc.lpfnWndProc = &searchHelperWndProc;
+	wc.hInstance = g_hInst;
+	wc.lpszClassName = s_searchHelperClassName.ptr;
+	if(!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+	{
+		OutputDebugLog("search helper window class could not be registered: " ~ to!string(GetLastError()));
+		return;
+	}
+
+	HWND hwnd = CreateWindowExW(0, s_searchHelperClassName.ptr, null, 0, 0, 0, 0, 0,
+								HWND_MESSAGE, null, g_hInst, null);
+	if(!hwnd)
+	{
+		OutputDebugLog("search helper window could not be created: " ~ to!string(GetLastError()));
+		return;
+	}
+
+	g_searchHelperWnd = hwnd;
+}
+
+// Called on the UI thread when the package is unloaded
+void disposeSearchHelperWnd()
+{
+	HWND hwnd = g_searchHelperWnd;
+	if(!hwnd)
+		return;
+
+	g_searchHelperWnd = null;
+	DestroyWindow(hwnd);
+	UnregisterClassW(s_searchHelperClassName.ptr, g_hInst);
+}
+
 

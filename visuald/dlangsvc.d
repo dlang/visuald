@@ -11,6 +11,7 @@ module visuald.dlangsvc;
 // import diamond;
 
 import visuald.comutil;
+import visuald.disasm;
 import visuald.lexutil;
 import visuald.logutil;
 import visuald.chiernode;
@@ -20,6 +21,7 @@ import visuald.fileutil;
 import visuald.stringutil;
 import visuald.pkgutil;
 import visuald.dpackage;
+import visuald.dubwindow;
 import visuald.dimagelist;
 import visuald.expansionprovider;
 import visuald.completion;
@@ -118,7 +120,17 @@ class LanguageService : DisposingComObject,
 		if(!mVDServerClient)
 		{
 			mVDServerClient = new VDServerClient;
-			mVDServerClient.start();
+			// The dmdserver used for semantic analysis has to emulate the DMD frontend of
+			// the startup project's compiler (for LDC: the DMD release it was built from).
+			// Capture it here on the UI thread, where the VS solution services needed to
+			// query it may be used; startVDServer runs on the client thread.
+			ubyte compiler = Compiler.DMD;
+			if (Config cfg = getCurrentStartupConfig())
+			{
+				compiler = cfg.GetProjectOptions().compiler;
+				release(cfg);
+			}
+			mVDServerClient.start(compiler);
 		}
 		return mVDServerClient;
 	}
@@ -571,6 +583,8 @@ class LanguageService : DisposingComObject,
 
 	HRESULT UpdateSolution_Done(const BOOL   fSucceeded, const BOOL fModified, const BOOL fCancelCommand)
 	{
+		// the browse information written by the compiler may have changed
+		Package.scheduleUpdateLibrary();
 		return S_OK;
 	}
 
@@ -652,9 +666,8 @@ class LanguageService : DisposingComObject,
 		if (src.mDisasmFile.length)
 		{
 			int asmline = src.getLineInDisasm(line);
-			if (asmline < 0)
-				return false;
-			return jumpToDefinitionInCodeWindow("", src.mDisasmFile, asmline, 0, false);
+			if (asmline >= 0)
+				updateDisasmLine(asmline);
 		}
 
 		int startIdx, endIdx;
@@ -1320,6 +1333,10 @@ class LanguageService : DisposingComObject,
 			string versions = cfg.getCompilerVersionIDs();
 			versionids = tokenizeArgs(versions);
 			debugids = tokenizeArgs(cfgopts.debugids);
+
+			// add the import paths and version identifiers of the dub dependencies, so
+			// that dmdserver can find the sources of the packages (cached, see addDubDeps)
+			addDubDeps(cfg, cfgopts.compiler, imp, versionids);
 
 			string docName = toLower(file);
 			CHierNode node = searchNode(cfg.GetProject().GetRootNode(), delegate (CHierNode n) { return n.GetCanonicalName() == docName; });
@@ -2507,7 +2524,7 @@ class Source : DisposingComObject, IVsUserDataEvents, IVsTextLinesEvents,
 			mDisasmSymInfo = readDisasmFile(asmfile);
 			mDisasmLineInfo = readLineInfoFile(linefile, GetFileName());
 
-			// force update to Code Definition Window
+			// select the disassembly of the current source line in the disasm window
 			auto langsvc = Package.GetLanguageService();
 			int line, idx;
 			if (langsvc.mLastActiveView && langsvc.mLastActiveView.mView &&
@@ -2517,7 +2534,7 @@ class Source : DisposingComObject, IVsUserDataEvents, IVsTextLinesEvents,
 			reloadTextBuffer(mDisasmFile);
 
 			int asmline = getLineInDisasm(line);
-			jumpToDefinitionInCodeWindow("", mDisasmFile, asmline, 0, true);
+			showDisasmFile(mDisasmFile, asmline);
 		}
 		catch(Exception e)
 		{

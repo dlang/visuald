@@ -2896,12 +2896,13 @@ bool isConstantExpr(Expression expr)
 // return first argument to aaLen()
 Expression isAALenCall(Expression expr)
 {
-	// unpack first argument of _aaLen(aa)
-	if (auto ce = expr.isCallExp())
-		if (auto ve = ce.e1.isVarExp())
-			if (ve.var.ident is Id._d_aaLen)
-				if (ce.arguments && ce.arguments.dim > 0)
-					return (*ce.arguments)[0];
+	import vdc.dmdserver.dmdinit;
+	static if (build_for_version >= "2.112")
+		if (auto ce = expr.isCallExp())
+			if (auto ve = ce.e1.isVarExp())
+				if (ve.var.ident is Id._d_aaLen)
+					if (ce.arguments && ce.arguments.dim > 0)
+						return (*ce.arguments)[0];
 	return null;
 }
 

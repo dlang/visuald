@@ -1,6 +1,6 @@
 Ddoc
 
-To create a new Project, navigate to the menu File -> New -> Project and select the "D" entry in
+To create a new project, navigate to the menu File -> New -> Project and select the "D" entry in
 the "Other Languages" branch. There are two template types to select from.
 
 $(BR)
@@ -20,7 +20,7 @@ $(BR)
 $(IMG_CENTER images/projectwizard.png)
 $(BR)
 
-Options GDC and OMF are not available for the Visual C++ project types.
+The GDC and OMF options are not available for the Visual C++ project types.
 
 Macros:
 	TITLE=Project Wizard
