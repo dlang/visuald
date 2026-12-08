@@ -129,7 +129,9 @@ build_script:
   - cd projects
   - ps: |
         If (-not (Test-Path 'cache\binutils-2.25.tar.gz')) {
-            Start-FileDownload 'https://ftp.gnu.org/gnu/binutils/binutils-2.25.tar.gz' -FileName 'cache\binutils-2.25.tar.gz'
+            # ftp.gnu.org refuses connections from many CI/cloud IP ranges,
+            # use the kernel.org mirror instead
+            Start-FileDownload 'https://mirrors.kernel.org/gnu/binutils/binutils-2.25.tar.gz' -FileName 'cache\binutils-2.25.tar.gz'
         }
         7z x cache\binutils-2.25.tar.gz > $null
         7z x binutils-2.25.tar > $null
