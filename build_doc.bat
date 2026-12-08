@@ -28,6 +28,7 @@ set SRC=%SRC% doc/News36.dd
 set SRC=%SRC% doc/CompileCommands.dd
 set SRC=%SRC% doc/DustMite.dd
 set SRC=%SRC% doc/vcxproject.dd
+set SRC=%SRC% doc/DubIntegration.dd
 
 set DDOC=doc/macros.ddoc doc/html.ddoc doc/dlang.org.ddoc doc/visuald.ddoc
 rem ..\..\rainers\d-programming-language.org\dlang.org.ddoc

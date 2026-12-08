@@ -96,6 +96,18 @@
     </BoolProperty>
     <BoolProperty Name="LowMem" Category="General" DisplayName="Enable garbage collection for the compiler"
                   Description="Uses less memory for the compilation at the cost of slower compilation. (-lowmem)" Switch="-lowmem" />
+    <BoolProperty Name="DubEnabled" Category="General" DisplayName="Enable DUB integration"
+                  Description="Resolve and compile the DUB package dependencies of the project (dub.json or dub.sdl) as part of the build. Set to false to switch the DUB integration off.">
+      <BoolProperty.DataSource>
+        <DataSource Persistence="ProjectFile" ItemType="" Label="" HasConfigurationCondition="true" />
+      </BoolProperty.DataSource>
+    </BoolProperty>
+    <BoolProperty Name="DubLinkPrebuiltLibs" Category="General" DisplayName="Link prebuilt DUB libraries"
+                  Description="Link the prebuilt libraries of the DUB packages from the package cache instead of compiling their sources. Only effective when DUB integration is enabled.">
+      <BoolProperty.DataSource>
+        <DataSource Persistence="ProjectFile" ItemType="" Label="" HasConfigurationCondition="true" />
+      </BoolProperty.DataSource>
+    </BoolProperty>
 	<StringProperty Name="CompilerExe" Category="General" DisplayName="Compiler executable" IncludeInCommandLine="False"
 					Description="Path to the compiler executable." />
 

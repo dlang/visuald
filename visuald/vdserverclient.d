@@ -132,13 +132,18 @@ string[] findDmdServerVersions()
 	return versions;
 }
 
-// return path to dmdserver with smallest version higher than installed DMD
-string findDmdServer()
+// Return the path to the dmdserver whose DMD frontend version matches the DMD
+// version the given compiler is based on. LDC embeds a specific DMD release, so for
+// LDC the matching dmdserver is the one for that release; for other compilers it is
+// the one for the installed DMD. Picks the smallest such dmdserver version.
+string findDmdServer(ubyte compiler)
 {
-	import visuald.updates;
+	return findDmdServerForVersion(Package.s_instance.getDmdFrontendVersionFloat(compiler));
+}
 
-	float installedver = Package.s_instance.getInstalledVersionFloat(CheckProduct.DMD);
-	if (installedver <= 0)
+private string findDmdServerForVersion(float targetver)
+{
+	if (targetver <= 0)
 		return null;
 	string[] dmdservers = findDmdServerVersions();
 	string bestdmdver;
@@ -149,7 +154,7 @@ string findDmdServer()
 		{
 			string ver = dmdver; // gets consumed by parse
 			float v = parse!float(ver) + 0.0009; // include all .-releases
-			if (v >= installedver && v < bestver)
+			if (v >= targetver && v < bestver)
 			{
 				bestver = v;
 				bestdmdver = dmdver;
@@ -185,6 +190,12 @@ __gshared GUID IVDServer_iid = IVDServer.iid;
 __gshared IClassFactory gVDClassFactory;
 __gshared IVDServer gVDServer;
 
+// The DMD frontend the global dmdserver has to emulate: the compiler of the startup
+// project (for LDC: the DMD release it was built from). Captured on the UI thread when
+// the client starts, since the VS solution services needed to query it can only be
+// used reliably there; startVDServer runs on the client thread and reads it here.
+__gshared ubyte gServerCompiler;
+
 bool startVDServer()
 {
 	if(gVDServer)
@@ -198,7 +209,7 @@ bool startVDServer()
 	{
 		if (gServerClassFactory_iid == DMDServerClassFactory_iid)
 		{
-			string dmdserver = findDmdServer();
+			string dmdserver = findDmdServer(gServerCompiler);
 			if (!dmdserver.empty)
 			{
 				auto pid = spawnProcess([dmdserver], null, ExecConfig.suppressConsole);
@@ -951,8 +962,9 @@ class VDServerClient
 		shutDown();
 	}
 
-	void start()
+	void start(ubyte compiler)
 	{
+		gServerCompiler = compiler;
 		gUITid = thisTid();
 		mTid = spawn(&clientLoop);
 	}

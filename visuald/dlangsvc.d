@@ -21,6 +21,7 @@ import visuald.fileutil;
 import visuald.stringutil;
 import visuald.pkgutil;
 import visuald.dpackage;
+import visuald.dubwindow;
 import visuald.dimagelist;
 import visuald.expansionprovider;
 import visuald.completion;
@@ -119,7 +120,17 @@ class LanguageService : DisposingComObject,
 		if(!mVDServerClient)
 		{
 			mVDServerClient = new VDServerClient;
-			mVDServerClient.start();
+			// The dmdserver used for semantic analysis has to emulate the DMD frontend of
+			// the startup project's compiler (for LDC: the DMD release it was built from).
+			// Capture it here on the UI thread, where the VS solution services needed to
+			// query it may be used; startVDServer runs on the client thread.
+			ubyte compiler = Compiler.DMD;
+			if (Config cfg = getCurrentStartupConfig())
+			{
+				compiler = cfg.GetProjectOptions().compiler;
+				release(cfg);
+			}
+			mVDServerClient.start(compiler);
 		}
 		return mVDServerClient;
 	}
@@ -1322,6 +1333,10 @@ class LanguageService : DisposingComObject,
 			string versions = cfg.getCompilerVersionIDs();
 			versionids = tokenizeArgs(versions);
 			debugids = tokenizeArgs(cfgopts.debugids);
+
+			// add the import paths and version identifiers of the dub dependencies, so
+			// that dmdserver can find the sources of the packages (cached, see addDubDeps)
+			addDubDeps(cfg, cfgopts.compiler, imp, versionids);
 
 			string docName = toLower(file);
 			CHierNode node = searchNode(cfg.GetProject().GetRootNode(), delegate (CHierNode n) { return n.GetCanonicalName() == docName; });

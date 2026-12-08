@@ -12,6 +12,63 @@
     <DubManifestFile Include="$(DubSelectionsFile)" Condition="Exists('$(DubSelectionsFile)')" />
   </ItemGroup>
 
+  <!-- Reads the names of the resolved packages from the "versions" object (older dub) or the
+       "packages" object (newer dub) of the dub.selections.json lock file, the keys of that
+       object are the package names. -->
+  <UsingTask TaskName="DubReadDependencyNames" TaskFactory="CodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.v12.0.dll">
+    <ParameterGroup>
+      <SelectionsFile ParameterType="System.String" Required="true" />
+      <Names ParameterType="System.String[]" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.Text" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs">
+        <![CDATA[
+          var names = new List<string>();
+          var text = System.IO.File.ReadAllText(SelectionsFile);
+          var m = Regex.Match(text, "\"(versions|packages)\"\\s*:");
+          if (m.Success) {
+            // find the object that follows the "versions"/"packages" key
+            var pos = m.Index + m.Length;
+            while (pos < text.Length && char.IsWhiteSpace(text[pos])) pos++;
+            if (pos < text.Length && text[pos] == '{') {
+              pos++;
+              int depth = 1;
+              var block = new StringBuilder();
+              while (pos < text.Length && depth > 0) {
+                var c = text[pos];
+                if (c == '{') depth++;
+                else if (c == '}') { depth--; if (depth == 0) break; }
+                block.Append(c);
+                pos++;
+              }
+              // the keys at the top level of that object: a quoted string followed by a colon
+              var s = block.ToString();
+              int i = 0, d = 0;
+              while (i < s.Length) {
+                if (s[i] == '"') {
+                  int j = i + 1;
+                  while (j < s.Length) { if (s[j] == '\\') j += 2; else if (s[j] == '"') break; j++; }
+                  int k = j + 1;
+                  while (k < s.Length && char.IsWhiteSpace(s[k])) k++;
+                  if (d == 0 && k < s.Length && s[k] == ':')
+                    names.Add(s.Substring(i + 1, j - i - 1));
+                  i = j + 1;
+                } else if (s[i] == '{' || s[i] == '[') d++;
+                else if (s[i] == '}' || s[i] == ']') d--;
+                i++;
+              }
+            }
+          }
+          Names = names.ToArray();
+        ]]>
+      </Code>
+    </Task>
+  </UsingTask>
+
   <Target Name="DubPrepare" Condition="'$(DubEnabled)' == 'true' And '$(DubManifest)' != ''">
     <PropertyGroup>
       <!-- dub ships with the D compilers, prefer the one the project is built with -->
@@ -22,6 +79,13 @@
 
       <DubCompilerName Condition="'$(DubCompilerName)' == '' And '$(DCompiler)' == 'LDC'">ldmd2</DubCompilerName>
       <DubCompilerName Condition="'$(DubCompilerName)' == '' And '$(DCompiler)' == 'DMD'">dmd</DubCompilerName>
+
+      <!-- dub may invoke the compiler or rdmd, e.g. to run the pre-generate commands of a
+           package, so the bin directory of the compiler is prepended to the PATH of the
+           dub processes -->
+      <DubCompilerBinDir Condition="'$(DCompiler)' == 'LDC' And '$(LDCBinDir)' != ''">$(LDCBinDir)</DubCompilerBinDir>
+      <DubCompilerBinDir Condition="'$(DubCompilerBinDir)' == '' And '$(DMDBinDir)' != ''">$(DMDBinDir)</DubCompilerBinDir>
+      <DubPathPrefix Condition="'$(DubCompilerBinDir)' != ''">set &quot;PATH=$(DubCompilerBinDir);%PATH%&quot; &amp;&amp; </DubPathPrefix>
 
       <DubOutputDir Condition="'$(DubOutputDir)' == '' And '$(IntDir)' != ''">$(IntDir)</DubOutputDir>
       <DubOutputDir Condition="'$(DubOutputDir)' == '' And '$(OutDir)' != ''">$(OutDir)</DubOutputDir>
@@ -35,10 +99,11 @@
       <DubImportPathsFile>$(DubOutputDir)dub_$(_DubConfig)_imports.txt</DubImportPathsFile>
       <DubVersionsFile>$(DubOutputDir)dub_$(_DubConfig)_versions.txt</DubVersionsFile>
       <DubLinkerFilesFile>$(DubOutputDir)dub_$(_DubConfig)_linkerfiles.txt</DubLinkerFilesFile>
+      <DubLibrariesStampFile>$(DubOutputDir)dub_$(_DubConfig)_libs.stamp</DubLibrariesStampFile>
 
-      <DubCommonArgs>describe --quiet --data-list -b $(DubBuildType)</DubCommonArgs>
-      <DubCommonArgs Condition="'$(DubCompilerName)' != ''">$(DubCommonArgs) --compiler=$(DubCompilerName)</DubCommonArgs>
-      <DubCommonArgs Condition="'$(DubArch)' != ''">$(DubCommonArgs) --arch=$(DubArch)</DubCommonArgs>
+      <DubCommonFlags>--quiet -b $(DubBuildType)</DubCommonFlags>
+      <DubCommonFlags Condition="'$(DubCompilerName)' != ''">$(DubCommonFlags) --compiler=$(DubCompilerName)</DubCommonFlags>
+      <DubCommonFlags Condition="'$(DubArch)' != ''">$(DubCommonFlags) --arch=$(DubArch)</DubCommonFlags>
     </PropertyGroup>
   </Target>
 
@@ -58,7 +123,7 @@
     <MakeDir Directories="$(DubOutputDir)" Condition="'$(DubExe)' != '' And !Exists('$(DubOutputDir)')" />
 
     <Exec Condition="'$(DubExe)' != ''"
-          Command="&quot;$(DubExe)&quot; $(DubCommonArgs) --data import-paths &gt; &quot;$(DubImportPathsFile)&quot;"
+          Command="$(DubPathPrefix)&quot;$(DubExe)&quot; describe --data-list $(DubCommonFlags) --data import-paths &gt; &quot;$(DubImportPathsFile)&quot;"
           WorkingDirectory="$(DubRoot)"
           StandardErrorImportance="high"
           ContinueOnError="true">
@@ -66,15 +131,7 @@
     </Exec>
 
     <Exec Condition="'$(DubExe)' != '' And '$(DubExitCode)' == '0'"
-          Command="&quot;$(DubExe)&quot; $(DubCommonArgs) --data versions &gt; &quot;$(DubVersionsFile)&quot;"
-          WorkingDirectory="$(DubRoot)"
-          StandardErrorImportance="high"
-          ContinueOnError="true">
-      <Output TaskParameter="ExitCode" PropertyName="DubExitCode" />
-    </Exec>
-
-    <Exec Condition="'$(DubExe)' != '' And '$(DubExitCode)' == '0' And '$(DubLinkPrebuiltLibs)' == 'true'"
-          Command="&quot;$(DubExe)&quot; $(DubCommonArgs) --data linker-files &gt; &quot;$(DubLinkerFilesFile)&quot;"
+          Command="$(DubPathPrefix)&quot;$(DubExe)&quot; describe --data-list $(DubCommonFlags) --data versions &gt; &quot;$(DubVersionsFile)&quot;"
           WorkingDirectory="$(DubRoot)"
           StandardErrorImportance="high"
           ContinueOnError="true">
@@ -97,16 +154,10 @@
     <ReadLinesFromFile File="$(DubVersionsFile)" Condition="Exists('$(DubVersionsFile)')">
       <Output TaskParameter="Lines" ItemName="_DubVersionsRaw" />
     </ReadLinesFromFile>
-    <ReadLinesFromFile File="$(DubLinkerFilesFile)" Condition="Exists('$(DubLinkerFilesFile)')">
-      <Output TaskParameter="Lines" ItemName="_DubLinkerFilesRaw" />
-    </ReadLinesFromFile>
 
     <ItemGroup>
       <DubImportPath Include="@(_DubImportPathsRaw)" Condition="'%(Identity)' != ''" />
       <DubVersion Include="@(_DubVersionsRaw)" Condition="'%(Identity)' != ''" />
-      <DubLinkerFile Include="@(_DubLinkerFilesRaw)" Condition="'%(Identity)' != '' And Exists('%(Identity)')">
-        <LibraryDir>$([System.IO.Path]::GetDirectoryName('%(Identity)'))</LibraryDir>
-      </DubLinkerFile>
     </ItemGroup>
 
     <Message Text="dub: resolved @(DubImportPath->Count()) import path(s) and @(DubVersion->Count()) version identifier(s) from &quot;$(DubManifest)&quot;"
@@ -116,18 +167,58 @@
       <DCompile Update="@(DCompile)">
         <ImportPaths>%(DCompile.ImportPaths);@(DubImportPath)</ImportPaths>
         <VersionIdentifiers>%(DCompile.VersionIdentifiers);@(DubVersion)</VersionIdentifiers>
-        <AdditionalOptions Condition="'$(DubImplicitImports)' == 'true'">%(DCompile.AdditionalOptions) -i</AdditionalOptions>
+        <!-- the package sources are compiled into the object files (-i), unless their
+             prebuilt libraries from the package cache are linked instead -->
+        <AdditionalOptions Condition="'$(DubImplicitImports)' == 'true' And '$(DubLinkPrebuiltLibs)' != 'true'">%(DCompile.AdditionalOptions) -i</AdditionalOptions>
       </DCompile>
     </ItemGroup>
   </Target>
 
-  <!-- Link prebuilt package libraries, for packages that do not ship sources.
-       Not done by default because dependencies are compiled into the object files (see DubImplicitImports). -->
+  <!-- Link the prebuilt libraries of the dub packages instead of compiling their sources (-i). -->
   <PropertyGroup Condition="'$(DubEnabled)' == 'true' And '$(DubManifest)' != ''">
     <PatchLinkInputTargets>$(PatchLinkInputTargets);DubPatchLinkInput</PatchLinkInputTargets>
   </PropertyGroup>
 
-  <Target Name="DubPatchLinkInput" Condition="'$(DubLinkPrebuiltLibs)' == 'true'" DependsOnTargets="DubApplyOptions">
+  <!-- Build the libraries of the dependencies with "dub build" and collect their paths with
+       "dub describe". "dub describe" with the linker files data only reports where the libraries
+       are, it does not build them, so the libraries of packages that ship sources do not exist
+       until "dub build" has run for them. -->
+  <Target Name="DubBuildLibraries"
+          Condition="'$(DubEnabled)' == 'true' And '$(DubManifest)' != '' And '$(DubLinkPrebuiltLibs)' == 'true'"
+          DependsOnTargets="DubPrepare;DubRestore"
+          Inputs="@(DubManifestFile);$(DubSelectionsFile)" Outputs="$(DubLibrariesStampFile)">
+
+    <MakeDir Directories="$(DubOutputDir)" Condition="!Exists('$(DubOutputDir)')" />
+
+    <!-- the resolved dependencies are the keys of the lock file -->
+    <DubReadDependencyNames SelectionsFile="$(DubSelectionsFile)" Condition="Exists('$(DubSelectionsFile)')">
+      <Output TaskParameter="Names" ItemName="DubDependency" />
+    </DubReadDependencyNames>
+
+    <!-- build each dependency as its own root package: dub reuses the package cache and skips
+         packages that are already up to date, so repeated builds are cheap -->
+    <Exec Command="$(DubPathPrefix)&quot;$(DubExe)&quot; build $(DubCommonFlags) %(DubDependency.Identity)"
+          WorkingDirectory="$(DubRoot)"
+          StandardErrorImportance="high" />
+
+    <Exec Command="$(DubPathPrefix)&quot;$(DubExe)&quot; describe --data-list $(DubCommonFlags) --data linker-files &gt; &quot;$(DubLinkerFilesFile)&quot;"
+          WorkingDirectory="$(DubRoot)"
+          StandardErrorImportance="high" />
+
+    <Touch AlwaysCreate="true" Files="$(DubLibrariesStampFile)" />
+  </Target>
+
+  <Target Name="DubPatchLinkInput" Condition="'$(DubLinkPrebuiltLibs)' == 'true'" DependsOnTargets="DubRestore;DubBuildLibraries">
+    <!-- read the library list here: the items of DubApplyOptions are created in the compile
+         target chain and are not visible in the link target chain -->
+    <ReadLinesFromFile File="$(DubLinkerFilesFile)" Condition="Exists('$(DubLinkerFilesFile)')">
+      <Output TaskParameter="Lines" ItemName="_DubLinkerFilesRaw" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <DubLinkerFile Include="@(_DubLinkerFilesRaw)" Condition="'%(Identity)' != '' And Exists('%(Identity)')">
+        <LibraryDir>$([System.IO.Path]::GetDirectoryName('%(Identity)'))</LibraryDir>
+      </DubLinkerFile>
+    </ItemGroup>
     <ItemGroup Condition="'@(DubLinkerFile)' != ''">
       <Link>
         <AdditionalDependencies>@(DubLinkerFile, ';');%(Link.AdditionalDependencies)</AdditionalDependencies>
@@ -138,7 +229,7 @@
 
   <!-- Explicitly re-resolve the dependencies and update dub.selections.json -->
   <Target Name="DubUpgrade" Condition="'$(DubEnabled)' == 'true' And '$(DubManifest)' != ''" DependsOnTargets="DubPrepare">
-    <Exec Command="&quot;$(DubExe)&quot; upgrade --quiet"
+    <Exec Command="$(DubPathPrefix)&quot;$(DubExe)&quot; upgrade --quiet"
           WorkingDirectory="$(DubRoot)"
           StandardErrorImportance="high" />
     <CallTarget Targets="DubApplyOptions" />
@@ -146,7 +237,10 @@
   </Target>
 
   <!-- Show the resolved dependencies -->
-  <Target Name="DubInfo" Condition="'$(DubEnabled)' == 'true' And '$(DubManifest)' != ''" DependsOnTargets="DubApplyOptions">
+  <Target Name="DubInfo" Condition="'$(DubEnabled)' == 'true' And '$(DubManifest)' != ''" DependsOnTargets="DubApplyOptions;DubBuildLibraries">
+    <ReadLinesFromFile File="$(DubLinkerFilesFile)" Condition="Exists('$(DubLinkerFilesFile)')">
+      <Output TaskParameter="Lines" ItemName="DubLinkerFile" />
+    </ReadLinesFromFile>
     <Message Text="dub manifest: $(DubManifest)" Importance="high" />
     <Message Text="dub lock file: $(DubSelectionsFile)" Importance="high" />
     <Message Text="dub package cache: $(DubPackageCache)" Importance="high" />

@@ -82,6 +82,8 @@
       <!-- the GPU code is generated for these targets, see the DCompute page of the
            DCompile property pages -->
       <DComputeTargets>cuda-750;ocl-210</DComputeTargets>
+      <!-- selects the CUDA or the OpenCL driver in main.d -->
+      <VersionIdentifiers>CUDA</VersionIdentifiers>
     </DCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -104,6 +106,8 @@
       <Optimizer>true</Optimizer>
       <Inliner>true</Inliner>
       <DComputeTargets>cuda-750;ocl-210</DComputeTargets>
+      <!-- selects the CUDA or the OpenCL driver in main.d -->
+      <VersionIdentifiers>CUDA</VersionIdentifiers>
     </DCompile>
     <Link>
       <SubSystem>Console</SubSystem>

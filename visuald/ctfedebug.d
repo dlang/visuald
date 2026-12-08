@@ -20,6 +20,7 @@ import visuald.windows;
 import visuald.comutil;
 import visuald.config;
 import visuald.dpackage;
+import visuald.dubwindow;
 import visuald.hierutil;
 import visuald.pkgutil;
 import visuald.vdserverclient;
@@ -135,9 +136,11 @@ string getActiveDSourceFile()
 }
 
 ////////////////////////////////////////////////////////////////////////
-// dmdserver is built with the CTFE debug adapter, so any of the versioned
-// servers will do. Fall back to the one in the installation directory.
-string findCtfeDebugAdapter()
+// The dmdserver used as the CTFE debug adapter. It has to emulate the DMD frontend
+// of the configured compiler, so pick the versioned server matching the DMD release
+// that compiler is based on (for LDC: the DMD it was built from); fall back to the
+// one in the installation directory.
+string findCtfeDebugAdapter(ubyte compiler)
 {
 	version(all)
 	{
@@ -146,7 +149,7 @@ string findCtfeDebugAdapter()
 		if (std.file.exists(dbg))
 			return dbg;
 	}
-	if (string exe = findDmdServer())
+	if (string exe = findDmdServer(compiler))
 		return exe;
 	return buildPath(Package.GetGlobalOptions().VisualDInstallDir, "dmdserver.exe");
 }
@@ -161,14 +164,17 @@ CtfeLaunchConfig getCtfeLaunchConfig(string file)
 
 	CtfeLaunchConfig cfg;
 	cfg.program = file;
-	cfg.adapter = findCtfeDebugAdapter();
 	cfg.workDir = dirName(file);
 
+	// The DMD frontend the debug adapter must emulate follows from the compiler of the
+	// file's project (for LDC: the DMD release it was built from).
+	ubyte compiler = Compiler.DMD;
 	Config config = getProjectConfig(file, true);
 	if (config)
 	{
 		scope(exit) release(config);
 		auto cfgopts = config.GetProjectOptions();
+		compiler = cfgopts.compiler;
 
 		cfg.importPaths = GetImportPaths(config) ~ globopts.getImportPaths(cfgopts.compiler);
 
@@ -180,6 +186,10 @@ CtfeLaunchConfig getCtfeLaunchConfig(string file)
 
 		cfg.versionIds = tokenizeArgs(config.getCompilerVersionIDs());
 		cfg.debugIds = tokenizeArgs(cfgopts.debugids);
+
+		// add the import paths and version identifiers of the dub dependencies, so that
+		// the CTFE debugger can find the sources of the packages (cached, see addDubDeps)
+		addDubDeps(config, cfgopts.compiler, cfg.importPaths, cfg.versionIds);
 
 		cfg.options = cfgopts.dmdFrontEndOptions();
 		string dir = normalizeDir(config.GetProjectDir());
@@ -195,6 +205,7 @@ CtfeLaunchConfig getCtfeLaunchConfig(string file)
 		cfg.versionIds = tokenizeArgs(Config.getCompilerVersionIDs("dmd " ~ cfg.options, ""));
 	}
 
+	cfg.adapter = findCtfeDebugAdapter(compiler);
 	// The adapter needs the file to be on disk; it reads it itself.
 	return cfg;
 }

@@ -27,6 +27,7 @@ import visuald.intellisense;
 import visuald.searchsymbol;
 import visuald.expansionprovider;
 import visuald.dlangsvc;
+import visuald.dubwindow;
 import visuald.winctrl;
 import visuald.tokenreplace;
 import visuald.cppwizard;
@@ -568,6 +569,9 @@ version(tip)
 			CHierNode node = searchNode(cfg.GetProject().GetRootNode(), delegate (CHierNode n) { return n.GetCanonicalName() == docName; });
 			pFile = cast(CFileNode) node;
 			assert(pFile);
+			// add the import paths and version identifiers of the dub dependencies, so that
+			// the compiler can find the sources of the packages (cached, see addDubCompileFlags)
+			addDubCompileFlags(cfg, cfg.GetProjectOptions().compiler, addopt);
 		}
 		else
 		{

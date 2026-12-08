@@ -834,6 +834,22 @@ version(none)
 		return parse!float(ver) + 1e-5; // avoid rounding issues when comparing to
 	}
 
+	// The DMD frontend version the given compiler is based on, as a float, or 0 if it
+	// can't be determined. LDC embeds a specific DMD release (reported in its version
+	// banner as "based on DMD v..."), so the frontend version to emulate is that
+	// release; for any other compiler this is the installed DMD version. Used to select
+	// the dmdserver that matches the configured compiler.
+	float getDmdFrontendVersionFloat(ubyte compiler)
+	{
+		if (compiler == Compiler.LDC)
+		{
+			float v = GetGlobalOptions().LDC.getDmdBaseVersionFloat();
+			if (v > 0)
+				return v;
+		}
+		return getInstalledVersionFloat(CheckProduct.DMD);
+	}
+
 	extern(D) void checkUpdates()
 	{
 		auto opts = GetGlobalOptions();
@@ -1679,6 +1695,7 @@ struct CompilerDirectories
 
 	string detectedVersion;
 	long   detectedDate;
+	string detectedDmdBase; // for LDC: the DMD release it is based on, e.g. "2.113.0"
 
 	string getCompilerVersionLabel(string instdir)
 	{
@@ -1781,6 +1798,11 @@ struct CompilerDirectories
 					if (lines.length > 0)
 					{
 						detectedVersion = lines[0];
+						// LDC reports the DMD frontend it is based on in its second banner
+						// line ("based on DMD v2.113.0 ..."), which is what the matching
+						// dmdserver has to emulate.
+						detectedDmdBase =
+							compiler == Compiler.LDC ? extractDmdBaseVersion(res.output) : null;
 						detectedDate = modtime.stdTime;
 						return true;
 					}
@@ -1792,7 +1814,49 @@ struct CompilerDirectories
 		}
 		detectedVersion = null;
 		detectedDate = 0;
+		detectedDmdBase = null;
 		return false;
+	}
+
+	// The DMD frontend version this LDC installation is based on, as a float (e.g.
+	// 2.113), or 0 if it can't be determined. Only LDC is meaningful here: it embeds
+	// a specific DMD release, reported in its version banner. Returns 0 for other
+	// compilers, which are not based on a separate DMD release.
+	float getDmdBaseVersionFloat()
+	{
+		if (compiler != Compiler.LDC)
+			return 0;
+		if (!detectCompilerVersion(InstallDir) || detectedDmdBase is null)
+			return 0;
+		// reduce "2.113.0" to the major.minor "2.113" that the dmdserver versions use
+		string base = detectedDmdBase;
+		auto dot1 = base.indexOf('.');
+		if (dot1 < 0)
+			return 0;
+		auto dot2 = base.indexOf('.', dot1 + 1);
+		string mm = dot2 < 0 ? base : base[0 .. dot2];
+		try
+			return parse!float(mm) + 1e-5;
+		catch (Exception)
+			return 0;
+	}
+
+	// Extract the DMD version from an LDC version banner line such as
+	// "  based on DMD v2.113.0 and LLVM 22.1.8", or null if there is none.
+	private static string extractDmdBaseVersion(string output)
+	{
+		enum marker = "based on DMD v";
+		auto pos = output.indexOf(marker);
+		if (pos < 0)
+			return null;
+		string rest = output[pos + marker.length .. $];
+		size_t end = 0;
+		while (end < rest.length && (std.ascii.isDigit(rest[end]) || rest[end] == '.'))
+			end++;
+		string ver = rest[0 .. end];
+		while (ver.length && ver[$-1] == '.')
+			ver = ver[0 .. $-1];
+		return ver.length >= 2 ? ver : null;
 	}
 }
 

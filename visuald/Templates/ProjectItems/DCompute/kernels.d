@@ -1,8 +1,9 @@
-// Device code. LDC compiles this module for the compute targets listed in the
-// "Additional Options" of the project's D Compiler property page
+// Device code. LDC compiles this module for the compute targets listed on the
+// DCompute page of the project's D Compiler property page
 // (-mdcompute-targets=cuda-750,ocl-210), writing one kernel file per target
 // ("kernels_cuda750_64.ptx" and "kernels_ocl210_64.spv") into the directory
-// of the project file.
+// of the project file. main.d uses one of the two, depending on whether the
+// CUDA or the OpenCL version identifier is defined.
 @compute(CompileFor.deviceOnly)
 module kernels;
 

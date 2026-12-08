@@ -11,6 +11,7 @@ module visuald.dubwindow;
 import visuald.windows;
 import visuald.winctrl;
 import visuald.comutil;
+import visuald.config;
 import visuald.dimagelist;
 import visuald.register;
 import visuald.hierutil;
@@ -36,7 +37,7 @@ import std.conv;
 import std.file;
 import std.json;
 import std.path;
-import std.process : pipeProcess, wait, killProcess = kill, Redirect, ExecConfig = Config;
+import std.process : pipeProcess, wait, killProcess = kill, Redirect, ExecConfig = Config, environment;
 import std.string;
 import std.utf;
 
@@ -142,9 +143,10 @@ struct DubResult
 	bool ok() { return status == 0; }
 }
 
-// The dub executable matching the compiler the project is built with, mirroring the
-// resolution done by msbuild\dub.targets
-string getDubExe(string projfile)
+// The dub executable matching a D compiler, mirroring the resolution done by
+// msbuild\dub.targets. The compiler is the name "LDC" or "DMD", or empty to pick
+// any installed dub.
+string findDubExe(string compiler)
 {
 	GlobalOptions opt = Package.GetGlobalOptions();
 
@@ -154,7 +156,6 @@ string getDubExe(string projfile)
 
 	string ldcdub = normalizeDir(opt.LDC.InstallDir) ~ "bin\\dub.exe";
 	string dmddub = normalizeDir(opt.DMD.InstallDir) ~ "windows\\bin\\dub.exe";
-	string compiler = getProjectDCompiler(projfile);
 	if(compiler == "LDC" && std.file.exists(ldcdub))
 		return ldcdub;
 	if(compiler == "DMD" && std.file.exists(dmddub))
@@ -164,6 +165,12 @@ string getDubExe(string projfile)
 	if(std.file.exists(ldcdub))
 		return ldcdub;
 	return "dub";
+}
+
+// The dub executable matching the compiler the project is built with
+string getDubExe(string projfile)
+{
+	return findDubExe(getProjectDCompiler(projfile));
 }
 
 // The DCompiler property of a .vcxproj, used to pick the dub of that compiler
@@ -189,6 +196,38 @@ string getProjectDCompiler(string projfile)
 	return null;
 }
 
+// The environment for the dub processes. dub may invoke the compiler or rdmd, e.g. to
+// run the pre-generate commands of a package, so the bin directories of the configured
+// compilers are added to the PATH.
+string[string] dubProcessEnvironment()
+{
+	string[string] env = environment.toAA();
+
+	GlobalOptions opt = Package.GetGlobalOptions();
+	string prefix;
+	string ldcbin = opt.LDC.InstallDir.length ? normalizeDir(opt.LDC.InstallDir) ~ "bin" : null;
+	string dmdbin = opt.DMD.InstallDir.length ? normalizeDir(opt.DMD.InstallDir) ~ "windows\\bin" : null;
+	if(ldcbin !is null && exists(ldcbin))
+		prefix ~= ldcbin ~ ";";
+	if(dmdbin !is null && exists(dmdbin))
+		prefix ~= dmdbin ~ ";";
+	if(!prefix.length)
+		return env;
+
+	string pathKey = "PATH";
+	foreach(key; env.keys)
+	{
+		if(key.toLower() == "path")
+		{
+			pathKey = key;
+			break;
+		}
+	}
+	string path = env[pathKey];
+	env[pathKey] = prefix[0 .. $ - 1] ~ (path.length ? ";" ~ path : null);
+	return env;
+}
+
 DubResult runDub(string dubexe, string workdir, string[] args)
 {
 	DubResult res;
@@ -197,7 +236,7 @@ DubResult runDub(string dubexe, string workdir, string[] args)
 	{
 		// dub writes its error messages to stderr, so merge it into the output
 		auto pipes = pipeProcess([dubexe] ~ args, Redirect.stdin | Redirect.stdout | Redirect.stderrToStdout,
-			null, ExecConfig.suppressConsole, workdir);
+			dubProcessEnvironment(), ExecConfig.suppressConsole, workdir);
 		scope(failure) killProcess(pipes.pid);
 		pipes.stdin.close(); // dub must not wait for input from the IDE
 		string output;
@@ -2032,6 +2071,153 @@ string dubManifest(string dir)
 	if (std.file.exists(dir ~ "\\dub.sdl"))
 		return dir ~ "\\dub.sdl";
 	return null;
+}
+
+// The import paths and version identifiers that "dub describe" reports for the
+// dependencies of the manifest of a project. They are added to the options of the
+// D compiler and of dmdserver, so that the sources of the packages can be found.
+struct DubDeps
+{
+	string[] importPaths;
+	string[] versionIds;
+}
+
+// The result of resolveDubDeps, cached per project directory. The semantic project
+// is reconfigured on every completion, tooltip or "Go to Definition" request, so
+// running "dub describe" for each of them would make the IDE unusable; the result
+// is cached and dub only runs again when the manifest or the lock file changed.
+private struct DubDepsCache
+{
+	string   key;       // identifies the manifest and lock file the result came from
+	bool     resolved;  // dub has run for this key
+	DubDeps  deps;
+}
+
+private __gshared DubDepsCache[string] gDubDepsCache;  // by project directory
+private __gshared Object gDubDepsSync = new Object;    // guards gDubDepsCache
+
+// Identifies the manifest and the lock file of a project by their content, so the
+// cache above is invalidated when either of them changed
+private string dubDepsCacheKey(string dir)
+{
+	string key = normalizeDir(dir);
+	foreach (f; ["dub.json", "dub.sdl", "dub.selections.json"])
+	{
+		string file = key ~ "\\" ~ f;
+		if (std.file.exists(file))
+		{
+			try
+				key ~= "\n" ~ cast(string) std.file.read(file);
+			catch (Exception e)
+				key ~= "\n<" ~ e.msg ~ ">";
+		}
+	}
+	return key;
+}
+
+// Resolves the dub dependencies of the manifest in the dub directory, the directory
+// that contains the dub.json or dub.sdl of the project. The compiler name ("LDC",
+// "DMD" or empty) selects the dub executable. Returns empty if the directory has no
+// manifest or if "dub describe" could not be run; the result (including a failure)
+// is cached, see DubDepsCache.
+DubDeps resolveDubDeps(string dubDir, string compiler)
+{
+	if (!dubDir.length || dubManifest(dubDir) is null)
+		return DubDeps();
+
+	// the cache and the dub invocations are serialized across threads; the language
+	// service and the CTFE debugger may resolve the same project at the same time
+	synchronized(gDubDepsSync)
+		return resolveDubDepsCached(dubDir, compiler);
+}
+
+// resolves the dub dependencies; must be called with gDubDepsSync held
+private DubDeps resolveDubDepsCached(string dubDir, string compiler)
+{
+	DubDeps deps;
+	string key = dubDepsCacheKey(dubDir);
+	if (auto cached = dubDir in gDubDepsCache)
+		if (cached.resolved && cached.key == key)
+			return cached.deps;
+
+	string dubExe = findDubExe(compiler);
+
+	// the import paths and the version identifiers of the packages, one per line
+	DubResult res = runDub(dubExe, dubDir, ["describe", "--quiet", "--data-list", "--data", "import-paths"]);
+	if (!res.ok())
+		logCall("dub describe --data import-paths in " ~ dubDir ~ " failed: " ~ dubErrorMessage(res));
+	else
+		foreach (line; splitLines(res.output))
+		{
+			string s = strip(line);
+			if (s.length)
+				deps.importPaths.addunique(normalizeDir(s));
+		}
+
+	// only query the version identifiers if there are packages to ask about
+	if (deps.importPaths.length)
+	{
+		res = runDub(dubExe, dubDir, ["describe", "--quiet", "--data-list", "--data", "versions"]);
+		if (!res.ok())
+			logCall("dub describe --data versions in " ~ dubDir ~ " failed: " ~ dubErrorMessage(res));
+		else
+			foreach (line; splitLines(res.output))
+			{
+				string s = strip(line);
+				if (s.length)
+					deps.versionIds.addunique(s);
+			}
+	}
+
+	DubDepsCache entry;
+	entry.key = key;
+	entry.resolved = true;
+	entry.deps = deps;
+	gDubDepsCache[dubDir] = entry;
+	return deps;
+}
+
+// Resolves the dub dependencies of the project cfg; the dependencies are resolved and
+// cached by resolveDubDeps. The manifest is located as in Config.getDubCommandLine: the
+// one tracked by the project, or the project directory if the project tracks none. The
+// compiler (a ProjectOptions.compiler value) selects the dub executable.
+DubDeps resolveDubDepsForConfig(Config cfg, ubyte compiler)
+{
+	string workdir = normalizeDir(cfg.GetProjectDir());
+	string dubDir = workdir;
+	if (auto dubfile = cfg.GetProject().findDubConfigFile())
+		dubDir = makeFilenameAbsolute(dubfile.GetFilename(), workdir).dirName;
+	string dubCompiler = compiler == Compiler.LDC ? "LDC" :
+	                     compiler == Compiler.DMD ? "DMD" : null;
+	return resolveDubDeps(dubDir, dubCompiler);
+}
+
+// Adds the import paths and version identifiers of the dub dependencies of the
+// project to imp and versionIds; the dependencies are resolved and cached by
+// resolveDubDeps.
+void addDubDeps(Config cfg, ubyte compiler, ref string[] imp, ref string[] versionIds)
+{
+	DubDeps dubDeps = resolveDubDepsForConfig(cfg, compiler);
+	imp.addunique(dubDeps.importPaths);
+	versionIds.addunique(dubDeps.versionIds);
+}
+
+// Appends the dub dependencies of the project to a compiler command line as import
+// path and version identifier options, with the flags of the given compiler
+// (a ProjectOptions.compiler value), matching the build command lines in config.d:
+// DMD and GDC take "-I"/"-version=" resp. "-fversion=", LDC takes "-I="/"-d-version=".
+void addDubCompileFlags(Config cfg, ubyte compiler, ref string cmd)
+{
+	DubDeps dubDeps = resolveDubDepsForConfig(cfg, compiler);
+	bool ldc = compiler == Compiler.LDC;
+	bool gdc = compiler == Compiler.GDC;
+	foreach (p; dubDeps.importPaths)
+		cmd ~= ldc ? " -I=" ~ quoteNormalizeFilename(p)
+			       : " -I" ~ quoteNormalizeFilename(p);
+	foreach (v; dubDeps.versionIds)
+		cmd ~= ldc ? " -d-version=" ~ v
+		     : gdc ? " -fversion=" ~ v
+			       : " -version=" ~ v;
 }
 
 // Whether any project of the solution uses dub

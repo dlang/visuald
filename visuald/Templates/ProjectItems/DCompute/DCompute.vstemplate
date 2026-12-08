@@ -1,7 +1,7 @@
 <VSTemplate Version="3.0.0" Type="Project" xmlns="http://schemas.microsoft.com/developer/vstemplate/2005">
   <TemplateData>
     <Name>DCompute application</Name>
-    <Description>A console application with GPU compute kernels. The device code is compiled by LDC's -mdcompute-targets option, the host code uses the dcompute package.</Description>
+    <Description>A console application with GPU compute kernels. The device code is compiled by LDC's -mdcompute-targets option, the host code uses the dcompute package for CUDA or OpenCL.</Description>
     <Icon>dconsole.ico</Icon>
     <ProjectType>D</ProjectType>
     <SortOrder>60</SortOrder>
@@ -15,8 +15,8 @@
   </TemplateData>
   <TemplateContent>
     <Project File="DComputeApp.vcxproj" TargetFileName="$safeprojectname$.vcxproj" ReplaceParameters="true">
-      <ProjectItem ReplaceParameters="true" OpenInEditor="true">main.d</ProjectItem>
-      <ProjectItem ReplaceParameters="true">kernels.d</ProjectItem>
+      <ProjectItem ReplaceParameters="false" OpenInEditor="true" TargetFileName="main.d">main.d</ProjectItem>
+      <ProjectItem ReplaceParameters="false" TargetFileName="kernels.d">kernels.d</ProjectItem>
       <ProjectItem ReplaceParameters="false">dub.json</ProjectItem>
     </Project>
   </TemplateContent>

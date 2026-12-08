@@ -29,7 +29,7 @@
 
 ; define DMD source path to include dmd installation
 ; !define DMD 
-!define DMD_VERSION "2.113.0"
+!define DMD_VERSION "2.114.0"
 !define DMD_SRC c:\d\dmd-${DMD_VERSION}
 !define DMD_ZIP dmd.${DMD_VERSION}.windows.7z
 

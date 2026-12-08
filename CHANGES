@@ -1513,68 +1513,79 @@ Version history
   * dmdserver:
     - updated to dmd 2.114-beta1
 
-2026-11-xx version 1.6.0-beta1
+2026-12-xx version 1.6.0-beta1
   * new CTFE debugger: command "Start CTFE Debugger" runs the semantic server
     like the compiler, but stops at breakpoints set in the UI when the
     statement or condition is evaluated. Stack shows instantiation/execution
     stack, locals window shows variables, return value and template arguments.
-    Struct, class and array values can be expanded to their fields and elements,
-    and the value of a slice shows the elements it covers.
+    Struct, class and array values can be expanded to their fields and elements.
     Watches support basic expresssion evaluation.
-  * new commands "Convert Visual D Project to .vcxproj" and
-    "Convert All Projects to .vcxproj" to convert project/solution from
-    .visualdproj to .vcxproj using the msbuild integration.
-  * the visuald solution has been converted to use only vcxproj.
+  * vcxproj integration via msbuild:
+    - new commands "Convert Visual D Project to .vcxproj" and
+      "Convert All Projects to .vcxproj" to convert project/solution from
+      .visualdproj to .vcxproj.
+    - the visuald solution has been converted to use only vcxproj.
+    - new LDC project property page "DCompute" with the options "DCompute Targets"
+      (-mdcompute-targets), "Kernel File Prefix" (-mdcompute-file-prefix), and
+      "Embed Kernel Code" (-fembed-dcompute).
+    - dub package dependencies are now part of the build. A project directory
+      containing a "dub.json" or "dub.sdl" file resolves its dependencies with
+      "dub describe" before compiling: the import paths and version identifiers
+      of the required packages are passed to the compiler, and "-i" is enabled to
+      compile the package sources as part of the project.
+      Set "DubEnabled" to false to disable this behavior, or "DubLinkPrebuiltLibs"
+      to true to link the prebuilt libraries of the packages instead of compiling their
+      sources. Both options are also available on the "General" page of the DMD and LDC
+      compiler property pages. The msbuild targets "DubRestore", "DubUpgrade" and
+      "DubInfo" update and list the package dependencies.
+    - D files are now recompiled when the compiler used by the project is changed.
+    - fix linking for ARM64 with LDC 1.42+
+    - JSON browse information (Object Browser, Class View) is now also collected
+      from .vcxproj projects
+    - dbuild DLLs now prebuilt up to version 18.25
+
   * new project template "DCompute application": a vcxproj console application with
     GPU compute kernels, compiled with the LDC option "-mdcompute-targets" (LDC 1.43
-    or later) and using the "dcompute" dub package for the host code.
-  * new LDC project property page "DCompute" with the options "DCompute Targets"
-    (-mdcompute-targets), "Kernel File Prefix" (-mdcompute-file-prefix), and
-    "Embed Kernel Code" (-fembed-dcompute).
-  * msbuild: dub package dependencies are now part of the build. A project directory
-    containing a "dub.json" or "dub.sdl" file resolves its dependencies with
-    "dub describe" before compiling: the import paths of the required packages are
-    passed to the compiler, the "Have_X" version identifiers of the available
-    packages are defined, and "-i" is enabled to compile the package sources as part
-    of the project. The resolved package versions are written to "dub.selections.json",
-    and the collected options are cached and only updated when the dependency file
-    changes. Set "DubEnabled" to false to disable this behavior, or "DubLinkPrebuiltLibs"
-    to true to link the prebuilt libraries of the packages instead of compiling their
-    sources. The msbuild targets "DubRestore", "DubUpgrade" and "DubInfo" update and
-    list the package dependencies.
+    or later) and using the "dcompute" dub package for the host code. The host code is
+    versioned on the "CUDA" and the "OpenCL" version identifiers in the compile options.
+
   * symbol search now integrated with "Code Search" (Ctrl+T and Ctrl+,) for
     Visual Studio 2022 and later. Results of functions and constructors now
     show the arguments of their declaration.
-  * JSON browse information (Object Browser, Class View) is now also collected
-    from .vcxproj projects
-  * msbuild: a project that builds multiple compilation units now collects the browse
-    information of all of them.
   * the browse information of the runtime libraries is now written to files named
     after the compiler and its version, and are automatically generated if
     another compiler is selected.
+
+  * "Compile and Disassemble" now shows the disassembly in a tool window of its own,
+    instead of the code definition window, and that window follows the source line
+    being viewed. It can also be opened by the "Open Disasm Window" command.
+
+  * dub package dependencies can be managed in a "Dub Packages" tool window, offered
+    by the "Dub Packages..." command in the context menu of a project that has a
+    dub.json or dub.sdl, and in the "D" menu when the solution contains such a project
+    and no project is selected. It lists the
+    dependencies of that manifest with the versions resolved by dub, and can add,
+    remove and upgrade packages, or search the package registry for new ones. A Source
+    column tells whether a package is declared by the project, pulled in by its
+    dependency graph, or only found in the registry, the search field filters the list
+    by name and description, and the controls explain themselves by tool tips. The
+    packages of the project are listed in the order they have in the manifest, and
+    adding or removing a package only edits its entry, leaving the order and the
+    layout of the rest of the manifest alone.
+
+  * custom tool windows ("Symbol Search", "Token Search/Replace", "C++ conversion
+    wizard", etc) now follow the theme set in the IDE and adapt to the display
+    resolution. Added tooltips where appropriate.
+
   * dmdserver:
     - updated to dmd 2.114
-  * fix linking for ARM64 with LDC 1.42+
-  * fixed the "Token Search/Replace" and "C++ conversion wizard" tool windows
-    in VS2022+, these now follow the theme set in the IDE. The "Symbol Search" and
-    profiler tool windows now also use the colors of the IDE for their background,
-    filter field, and the colors and alternating rows of their result lists. The
-    toolbar buttons and the sort indicators of those windows are now sized for the
-    resolution of the display.
-  * msbuild: D files are now recompiled when the compiler used by the project is
-    changed.
+    - older versions updated to support the CTFE debugger
+    - server selection is now made based on the front end version of the startup project
   * Mago:
     - add support for "Break When Value Changes"
     - fixed address handling to always use the value of an expression rather than
       the address of an lvalue
-  * the MEF extension assemblies are now copied into the Visual Studio extension
-    folder, where extension.vsixmanifest refers to them by a path relative to that
-    folder, as is customary for VS extensions
-  * "Compile and Disassemble" now shows the disassembly in a tool window of its own,
-    instead of the code definition window, and that window follows the source line
-    being viewed. It can also be opened by the "Open Disasm Window" command.
-  * dub package dependencies can be managed in a "Dub Packages" tool window, offered
-    by the "Dub Packages..." command in the context menu of a project and in the "D"
-    menu when the solution contains a project with a dub.json or dub.sdl. It lists the
-    dependencies of that manifest with the versions resolved by dub, and can add,
-    remove and upgrade packages, or search the package registry for new ones.
+  * installer:
+    - full installer now bundled with DMD 2.114.0
+    - the MEF extension assemblies are now copied into the Visual Studio
+      extension folder
