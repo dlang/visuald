@@ -10,7 +10,9 @@ $(H2 Compile and Run)
 $(P This command will compile the current text window that has the edit focus. Compile options
 are taken from the active project configuration if the file is part of a project in the current solution.
 In addition, options given in the $(LINK2 GlobalOptions.html, global settings) are added to the command
-line. Instead of building the full project, $(LINK2 http://dlang.org/rdmd.html, rdmd) is used
+line. If the project uses $(LINK2 DubIntegration.html, DUB packages), the import paths
+and version identifiers of the resolved dependencies are added as well. Instead of
+building the full project, $(LINK2 http://dlang.org/rdmd.html, rdmd) is used
 to just add the minimal dependent modules. In order to build a runnable executable, you might have to add
 a $(D main) function to the source file or add $(D -main) to the global options. 
 )

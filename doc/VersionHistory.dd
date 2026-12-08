@@ -1,6 +1,75 @@
 Ddoc
 
-$(H2 2026-08-31 Version 1.5.0)
+$(H2 2026-12-xx Version 1.6.0-beta1)
+ $(UL
+  $(LI new CTFE debugger: command "Start CTFE Debugger" runs the semantic server
+   like the compiler, but stops at breakpoints set in the UI. Shows the
+   instantiation/execution stack, locals and template arguments, expands
+   struct/class/array values and evaluates expressions in the Watch window.)
+  $(LI vcxproj integration via msbuild:
+   $(UL
+    $(LI new commands "Convert Visual D Project to .vcxproj" and
+     "Convert All Projects to .vcxproj" to convert project/solution from
+     .visualdproj to .vcxproj.)
+    $(LI the visuald solution has been converted to use only vcxproj.)
+    $(LI new LDC project property page "DCompute" with the options "DCompute Targets"
+     (-mdcompute-targets), "Kernel File Prefix" (-mdcompute-file-prefix), and
+     "Embed Kernel Code" (-fembed-dcompute).)
+    $(LI dub package dependencies are now part of the build: dependencies from
+     dub.json/dub.sdl are resolved with "dub describe" and passed to the compiler.
+     "DubEnabled"/"DubLinkPrebuiltLibs" options, targets "DubRestore",
+     "DubUpgrade" and "DubInfo".)
+    $(LI D files are now recompiled when the compiler used by the project is changed.)
+    $(LI fix linking for ARM64 with LDC 1.42+)
+    $(LI JSON browse information (Object Browser, Class View) is now also collected
+     from .vcxproj projects)
+    $(LI dbuild DLLs now prebuilt up to version 18.25)
+   ))
+
+  $(LI new project template "DCompute application": a vcxproj console application with
+   GPU compute kernels compiled with LDC "-mdcompute-targets" (LDC 1.43+) and the
+   "dcompute" dub package for the host code.)
+
+  $(LI symbol search now integrated with "Code Search" (Ctrl+T and Ctrl+,) for
+   Visual Studio 2022 and later. Results of functions and constructors now
+   show the arguments of their declaration.)
+  $(LI the browse information of the runtime libraries is now written to files named
+   after the compiler and its version, and are automatically generated if
+   another compiler is selected.)
+
+  $(LI "Compile and Disassemble" now shows the disassembly in a tool window of its own,
+   instead of the code definition window, and that window follows the source line
+   being viewed. It can also be opened by the "Open Disasm Window" command.)
+
+  $(LI dub package dependencies can be managed in a "Dub Packages" tool window
+   (context menu of a project with a dub.json/dub.sdl, or the "D" menu): lists the
+   resolved dependencies, can add, remove and upgrade packages, or search the registry.)
+
+  $(LI custom tool windows ("Symbol Search", "Token Search/Replace", "C++ conversion
+   wizard", etc) now follow the theme set in the IDE and adapt to the display
+   resolution. Added tooltips where appropriate.)
+
+  $(LI dmdserver:
+   $(UL
+    $(LI updated to dmd 2.114)
+    $(LI older versions updated to support the CTFE debugger)
+    $(LI server selection is now made based on the front end version of the startup project)
+   ))
+  $(LI Mago:
+   $(UL
+    $(LI add support for "Break When Value Changes")
+    $(LI fixed address handling to always use the value of an expression rather than
+     the address of an lvalue)
+   ))
+  $(LI installer:
+   $(UL
+    $(LI full installer now bundled with DMD 2.114.0)
+    $(LI the MEF extension assemblies are now copied into the Visual Studio
+     extension folder)
+   ))
+ )
+
+$(H2 2026-08-29 Version 1.5.0)
  $(UL
   $(LI installer:
    $(UL

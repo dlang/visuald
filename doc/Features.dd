@@ -12,6 +12,7 @@ Ddoc
     $(LI automatic link between dependent projects)
     $(LI new project templates)
     $(LI MSBuild integration with VC projects)
+    $(LI DUB package integration: dub.json/dub.sdl dependencies are resolved and compiled with the project)
    )
   )
 

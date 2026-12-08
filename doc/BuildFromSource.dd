@@ -47,8 +47,8 @@ branch of Visual D. See also the build checks via GitHub actions.
 This can be used as a reference for the build process.)
 
 $(P The Visual D source code is usually updated to work with the latest release version
-of DMD (2.086.0 as of now), so you should use this release of the compiler when using
-the latest git checkout.)
+of DMD (the CI currently builds with 2.111.0), so you should use a recent release of the
+compiler when using the latest git checkout.)
 
 $(P To start developing or debugging, you should load visuald_vs10.sln
 in Visual Studio with Visual D installed.

@@ -81,15 +81,14 @@ parsable, but did not pass all semantic stages.)
 
 $(H2 Running from the console)
 
-$(P There is also a command line version of this wizard available 
-in the downloads folder: 
-$(LINK2 http://www.dsource.org/projects/visuald/browser/downloads/cpp2d.exe?format=raw, cpp2d.exe))
+$(P There is also a command line version of this wizard, built from the c2d project of the
+source distribution (c2d/cpp2d.d)).
 
 $(P You can pass a config file to the converter that has been saved by the wizard dialog.
 $(PRE cpp2d -config myoptions.c2d [files-specs...])
 If you pass files to the program, file specifications in the configuration file are ignored.)
 
-$(P See $(LINK2 http://www.dsource.org/projects/visuald/browser/trunk/c2d/dmd.c2d, here) 
+$(P See $(LINK2 https://github.com/dlang/visuald/blob/trunk/c2d/dmd.c2d, here) 
 for an example of a configuration file to get started on converting the dmd front end.)
 
 $(H2 Examples)

@@ -30,7 +30,7 @@ window.)
 $(P The compiler options are the ones Visual D uses for semantic checking: the
 import paths, string import paths, version and debug identifiers, and front-end
 options of the project the file belongs to, or the global compiler options if the
-file is not part of a project. The options actually used are written to
+file is not part of a project. If the project has a dub manifest, the import paths and version identifiers of its resolved package dependencies are added as well (see $(LINK2 DubIntegration.html, DUB integration)). The options actually used are written to
 $(B %TEMP%\visuald-ctfe-name.launch.json).)
 
 $(H2 Breakpoints)
@@ -121,9 +121,10 @@ $(D pragma(msg)), and output of the $(D __ctfeWrite) intrinsic.)
 $(H2 Known limitations)
 
 $(UL
-	$(LI The used semantic server engine is always the most recent one that comes
-	   with Visual D, even if you have configured a different version in the DMD/LDC
-	   compiler settings.
+	$(LI The $(B dmdserver.exe) that interprets the file is the one whose DMD frontend
+	   version matches the compiler of the project; for an LDC project this is the DMD
+	   release that the LDC build is based on. Should that exact version not come with
+	   Visual D, the closest newer one is used.
 	$(LI Values cannot be changed, and statements cannot be moved or skipped.)
 	$(LI There are no exception breakpoints, no $(B Set Next Statement), and no
 		way to attach to or restart a session.)

@@ -85,7 +85,16 @@ $(H2 News)
 $(P $(LINK2 VersionHistory.html, Full version history and complete details...)
 )
 
-2025-07-15 Version 1.5.0
+2026-12-xx Version 1.6.0-beta1
+ $(UL
+    $(LI new $(VDLINK CtfeDebugging,CTFE debugger): command "Start CTFE Debugger" interprets
+         the source file like the compiler and stops at breakpoints)
+    $(LI $(VDLINK DubIntegration,DUB integration) for VC projects: dependencies declared in dub.json or
+         dub.sdl are resolved and compiled as part of the build, new "Dub Packages" window)
+    $(LI new DCompute project template with LDC options)
+ )
+
+2026-08-29 Version 1.5.0
  $(UL
     $(LI installer now supports VS 2026)
     $(LI full installer now bundled with DMD 2.113.0 and LDC 1.43.0)

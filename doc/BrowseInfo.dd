@@ -17,9 +17,10 @@ up automatically after a build.)
 
 $(H2 Browse information for the standard runtime library)
 
-$(P To build browse information for the standard runtime library, you can use the command 
-"Build phobos browse info" from the Visual D menu. This will compile the JSON files from 
-the DMD installation given on the global options page.)
+$(P Visual D generates the browse information for the standard runtime library (druntime and phobos)
+automatically in the background, and the files are named after the version of the compiler,
+so that they match the library you compile with. You can also trigger the generation manually
+with the command "Build phobos browse info" from the Visual D menu.)
 
 $(P The files will be written to the first directory of the JSON paths specified on the same 
 page. If none is given, a directory in the Visual D installation folder is used. Please make

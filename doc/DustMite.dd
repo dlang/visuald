@@ -1,7 +1,7 @@
 Ddoc
 
 $(P Every now and then, you might run into a build problem that might look like a compiler issue.
-Your first step should be to search D's bug tracking system at $(LINK https://issues.dlang.org/).
+Your first step should be to search D's issue tracker at $(LINK https://github.com/dlang/D/issues).
 If that doesn't help you, you should consider filing a bug report yourself. This should 
 include a reduced test case, so the people working on improving the compiler don't have
 to work through all your source code (if you can release it to the public to begin with).

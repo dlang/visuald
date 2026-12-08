@@ -1,0 +1,19 @@
+<Project>
+
+  <PropertyGroup>
+    <!-- Keep MSBuild's intermediate files (the obj folder: project.assets.json, the
+         *.nuget.g.props/targets, generated AssemblyInfo, the intermediate assembly, ...)
+         out of the source tree and place them under the git-ignored bin\AssemblyPatcher
+         directory instead, next to the build output.
+
+         This has to live in a Directory.Build.props rather than in the csproj itself:
+         the SDK's Microsoft.Common.props derives BaseIntermediateOutputPath,
+         MSBuildProjectExtensionsPath (where NuGet writes project.assets.json and the
+         nuget.g.props/targets that get imported during evaluation) and
+         IntermediateOutputPath from this property *before* the project body is
+         evaluated. Setting it in the csproj is therefore too late and would split the
+         intermediate output across two folders. -->
+    <BaseIntermediateOutputPath>..\..\..\bin\AssemblyPatcher\obj\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+
+</Project>
